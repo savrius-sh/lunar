@@ -1,0 +1,10 @@
+[package]
+name = "lunar-notify"
+description = "Desktop notifications over D-Bus (org.freedesktop.Notifications)"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+futures-util.workspace = true
+tokio.workspace = true
+zbus.workspace = true

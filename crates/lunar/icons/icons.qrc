@@ -1,0 +1,9 @@
+<!DOCTYPE RCC>
+<!-- Tray icons: qrc:/lunar/icons/lunar.svg, lunar-unread.svg; window icon: lunar-app.svg -->
+<RCC version="1.0">
+  <qresource prefix="/lunar/icons">
+    <file>lunar.svg</file>
+    <file>lunar-unread.svg</file>
+    <file>lunar-app.svg</file>
+  </qresource>
+</RCC>

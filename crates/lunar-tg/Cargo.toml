@@ -1,0 +1,16 @@
+[package]
+name = "lunar-tg"
+description = "Lunar's TDLib side: commands in, events out, no Qt"
+version.workspace = true
+edition.workspace = true
+# Hands the folder of libtdjson to the app's build script (DEP_LUNAR_TDJSON_LIB_DIR),
+# which needs it for the binary's rpath.
+links = "lunar_tdjson"
+
+[dependencies]
+flate2.workspace = true
+tdlib-rs.workspace = true
+tokio.workspace = true
+
+[build-dependencies]
+tdlib-rs.workspace = true
