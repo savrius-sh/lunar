@@ -148,6 +148,35 @@ Item {
 
     // The message being answered: {id, sender, kind, text}, or null.
     property var replyTo: null
+    // Members for the "@word" before the cursor (groups only), and the chosen row.
+    readonly property var memberHints: messages.members !== "" ? JSON.parse(messages.members) : []
+    property int memberAt: 0
+    property string mentionWord: ""
+    onMemberHintsChanged: memberAt = 0
+
+    // Looks for "@word" right before the cursor and asks for matching members.
+    function updateMention() {
+        const before = input.text.slice(0, input.cursorPosition);
+        // Letters of any script (the JS engine has no \p{L}): all but ASCII
+        // punctuation and spaces.
+        const found = /(?:^|\s)(@[0-9A-Za-z_\u00C0-\uFFFF]*)$/.exec(before);
+        const isGroup = page.access !== null && page.access.kind === "group";
+        mentionWord = found !== null && isGroup && page.editing === null ? found[1] : "";
+        messages.searchMembers(mentionWord);
+    }
+
+    // Puts the member in place of "@word": by username, or a link to them.
+    function insertMember(member) {
+        const end = input.cursorPosition;
+        const start = end - mentionWord.length;
+        const name = member.name.replace(/[\[\]]/g, "");
+        const text = member.username !== "" ? "@" + member.username + " " : "[" + name + "](tg://user?id=" + member.id + ") ";
+        input.remove(start, end);
+        input.insert(start, text);
+        input.cursorPosition = start + text.length;
+        mentionWord = "";
+        messages.searchMembers("");
+    }
     // Our message being edited: {id, preview}, or null. Its text (as markdown)
     // goes into the field once `editTextReady` brings it.
     property var editing: null
@@ -1566,6 +1595,108 @@ Item {
         }
     }
 
+    // Unread mentions: each click goes to the oldest one.
+    RoundButton {
+        id: mentionButton
+
+        anchors { right: parent.right; rightMargin: 16; bottom: downButton.visible ? downButton.top : composer.top; bottomMargin: 12 }
+        width: 44
+        height: 44
+        z: 2
+        visible: messages.mentions > 0
+        Accessible.name: qsTr("Go to the next mention")
+        ToolTip.visible: hovered
+        ToolTip.text: qsTr("Go to the next mention")
+        onClicked: messages.nextMention()
+
+        contentItem: Item {
+            Text {
+                anchors.centerIn: parent
+                color: page.theme.fg
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
+                text: "@"
+            }
+        }
+        background: Rectangle {
+            radius: 22
+            color: mentionButton.hovered ? page.theme.surfaceHover : page.theme.surface
+            border.width: 1
+            border.color: page.theme.surfaceHover
+        }
+        Rectangle {
+            anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.top }
+            width: Math.max(20, mentionCount.implicitWidth + 10)
+            height: 20
+            radius: 10
+            color: page.theme.accent
+
+            Text {
+                id: mentionCount
+
+                anchors.centerIn: parent
+                color: page.theme.accentText
+                font.pixelSize: 11
+                font.weight: Font.Bold
+                text: messages.mentions
+            }
+        }
+    }
+
+    // Members for the "@" being typed, above the field.
+    Rectangle {
+        anchors { left: parent.left; right: parent.right; bottom: replyBar.top; leftMargin: 56; rightMargin: 56 }
+        visible: page.mentionWord !== "" && page.memberHints.length > 0
+        height: Math.min(page.memberHints.length, 5) * 44 + 8
+        radius: 12
+        z: 3
+        color: page.theme.surface
+        border.width: 1
+        border.color: page.theme.surfaceHover
+
+        ListView {
+            anchors.fill: parent
+            anchors.margins: 4
+            clip: true
+            model: page.memberHints
+            currentIndex: page.memberAt
+
+            delegate: ItemDelegate {
+                id: memberRow
+
+                required property var modelData
+                required property int index
+
+                width: ListView.view.width
+                height: 44
+                onClicked: page.insertMember(modelData)
+
+                background: Rectangle {
+                    radius: 8
+                    color: memberRow.index === page.memberAt || memberRow.hovered ? page.theme.surfaceHover : "transparent"
+                }
+                contentItem: Row {
+                    spacing: 8
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: page.theme.fg
+                        font.pixelSize: 14
+                        textFormat: Text.PlainText
+                        text: memberRow.modelData.name
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: text !== ""
+                        color: page.theme.muted
+                        font.pixelSize: 13
+                        text: memberRow.modelData.username !== "" ? "@" + memberRow.modelData.username : ""
+                    }
+                }
+            }
+        }
+    }
+
     // `notice`: floats over the bottom of the history, above the field.
     Rectangle {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: replyBar.top; bottomMargin: 10 }
@@ -1729,6 +1860,7 @@ Item {
 
                 // Typing (not editing a sent message) updates the draft.
                 onTextChanged: {
+                    page.updateMention();
                     if (page.quiet || page.editing !== null)
                         return;
                     draftTimer.restart();
@@ -1758,7 +1890,28 @@ Item {
                 }
 
                 // Enter sends, Shift+Enter starts a new line.
+                onCursorPositionChanged: page.updateMention()
                 Keys.onPressed: event => {
+                    // The member list takes the arrows, Tab, Enter and Escape.
+                    if (page.memberHints.length > 0 && page.mentionWord !== "") {
+                        if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                            const n = page.memberHints.length;
+                            page.memberAt = (page.memberAt + (event.key === Qt.Key_Down ? 1 : n - 1)) % n;
+                            event.accepted = true;
+                            return;
+                        }
+                        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            page.insertMember(page.memberHints[page.memberAt]);
+                            event.accepted = true;
+                            return;
+                        }
+                        if (event.key === Qt.Key_Escape) {
+                            page.mentionWord = "";
+                            messages.searchMembers("");
+                            event.accepted = true;
+                            return;
+                        }
+                    }
                     // Up in an empty field edits our last message, as in Telegram.
                     if (event.key === Qt.Key_Up && input.text === "" && page.editing === null
                             && event.modifiers === Qt.NoModifier) {

@@ -58,6 +58,10 @@ pub mod qobject {
         #[qproperty(QString, typing, READ, NOTIFY)]
         /// Pinned messages, newest first, as JSON [{id, sender, kind, text}]; "" for none.
         #[qproperty(QString, pinned, READ, NOTIFY)]
+        /// Unread messages that mention the user.
+        #[qproperty(i32, mentions, READ, NOTIFY)]
+        /// Members for the "@" being typed, as JSON [{id, name, username}].
+        #[qproperty(QString, members, READ, NOTIFY)]
         /// The sticker picker's tabs as JSON [{id, title, imageId, imagePath}]:
         /// id "0" recent stickers, "-1" saved GIFs, then sticker sets (ids are
         /// strings: they do not fit a JavaScript number); "" until loaded.
@@ -97,6 +101,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openTopic"]
         fn open_topic(self: Pin<&mut MessageModel>, topic_id: i32);
+        /// Goes to the oldest unread mention.
+        #[qinvokable]
+        #[cxx_name = "nextMention"]
+        fn next_mention(self: Pin<&mut MessageModel>);
+        /// Members for the word being typed, "@" included ("@" alone: recent
+        /// ones); "" clears them.
+        #[qinvokable]
+        #[cxx_name = "searchMembers"]
+        fn search_members(self: Pin<&mut MessageModel>, query: &QString);
         /// Loads the picker's tabs (once) and shows `tab`.
         #[qinvokable]
         #[cxx_name = "showPickerTab"]
@@ -431,6 +444,9 @@ pub struct MessageModelRust {
     typing: QString,
     pinned: QString,
     picker_tabs: QString,
+    mentions: i32,
+    members: QString,
+    member_query: Option<String>,
     picker_items: QString,
     picker_tab: i64,
     tabs: Vec<tg::PickerTab>,
@@ -470,6 +486,43 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn next_mention(self: Pin<&mut Self>) {
+        if let Some(chat) = &self.chat {
+            chat.next_mention();
+        }
+    }
+
+    fn search_members(mut self: Pin<&mut Self>, query: &QString) {
+        let query = query.to_string();
+        if query.is_empty() && self.member_query.is_none() {
+            return;
+        }
+        if query.is_empty() {
+            self.as_mut().rust_mut().member_query = None;
+            self.as_mut().put_members(QString::default());
+            return;
+        }
+        let name = query.trim_start_matches('@').to_string();
+        if let Some(chat) = &self.chat {
+            chat.search_members(name.clone());
+        }
+        self.as_mut().rust_mut().member_query = Some(name);
+    }
+
+    fn put_members(mut self: Pin<&mut Self>, members: QString) {
+        if self.members != members {
+            self.as_mut().rust_mut().members = members;
+            self.as_mut().members_changed();
+        }
+    }
+
+    fn put_mentions(mut self: Pin<&mut Self>, count: i32) {
+        if self.mentions != count {
+            self.as_mut().rust_mut().mentions = count;
+            self.as_mut().mentions_changed();
+        }
     }
 
     fn show_picker_tab(mut self: Pin<&mut Self>, tab: &QString) {
@@ -641,6 +694,9 @@ impl qobject::MessageModel {
         }
         self.as_mut().rust_mut().typing_sent = None;
         self.as_mut().publish_typing();
+        self.as_mut().put_mentions(0);
+        self.as_mut().rust_mut().member_query = None;
+        self.as_mut().put_members(QString::default());
         self.as_mut().set_complete(false);
         self.as_mut().set_newer_complete(true);
         self.as_mut().set_first_unread(0);
@@ -1020,6 +1076,21 @@ impl qobject::MessageModel {
                 let json = if items.is_empty() { String::new() } else { serde_json::Value::Array(items).to_string() };
                 self.as_mut().rust_mut().pinned = QString::from(&json);
                 self.as_mut().pinned_changed();
+            }
+            ChatEvent::Mentions(count) => self.as_mut().put_mentions(count),
+            ChatEvent::MentionAt(id) => {
+                let chat_id = self.chat_id;
+                self.as_mut().open_at(chat_id, id);
+            }
+            ChatEvent::Members { query, members } => {
+                // An answer to an older query: what is typed now asked again.
+                if self.member_query.as_deref() == Some(query.as_str()) {
+                    let items: Vec<serde_json::Value> = members
+                        .iter()
+                        .map(|m| serde_json::json!({ "id": m.user_id as f64, "name": m.name, "username": m.username }))
+                        .collect();
+                    self.as_mut().put_members(QString::from(&serde_json::Value::Array(items).to_string()));
+                }
             }
             ChatEvent::PickerTabs(tabs) => {
                 self.as_mut().rust_mut().tabs = tabs;

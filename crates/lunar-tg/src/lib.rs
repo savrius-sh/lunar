@@ -1733,6 +1733,12 @@ pub enum ChatEvent {
     Pinned(Vec<ReplyPreview>),
     /// A message was pinned or unpinned: the list is out of date.
     PinsChanged,
+    /// How many messages mention the user and are still unread.
+    Mentions(i32),
+    /// The oldest unread mention (`ChatHandle::next_mention`): open the history there.
+    MentionAt(i64),
+    /// Members matching what follows an "@" (`ChatHandle::search_members`).
+    Members { query: String, members: Vec<MemberHint> },
     /// The picker's tabs: recent stickers, saved GIFs, then installed sets.
     PickerTabs(Vec<PickerTab>),
     /// The stickers (or GIFs) of one picker tab.
@@ -1824,6 +1830,15 @@ fn link_card(content: &MessageContent) -> Option<LinkCard> {
         photo: size.map(|s| FileState::of(&s.photo)).unwrap_or_default(),
         mini: photo.and_then(|p| p.minithumbnail.as_ref()).map(|m| m.data.clone()).unwrap_or_default(),
     })
+}
+
+/// A group member offered after "@" in the message field.
+#[derive(Clone, Debug, Default)]
+pub struct MemberHint {
+    pub user_id: i64,
+    pub name: String,
+    /// Without the "@"; empty if the user has none.
+    pub username: String,
 }
 
 /// A sticker set's tab in the picker. Ids: `RECENT_STICKERS`, `SAVED_GIFS`,
@@ -2015,6 +2030,10 @@ enum ChatCommand {
     LoadPinned,
     /// Answered by `ChatEvent::PickerTabs`.
     LoadPickerTabs,
+    /// Answered by `ChatEvent::MentionAt`.
+    NextMention,
+    /// Answered by `ChatEvent::Members`.
+    SearchMembers(String),
     /// Answered by `ChatEvent::PickerItems`.
     LoadPickerItems(i64),
     SendSticker { file_id: i32, width: i32, height: i32, emoji: String, reply_to: i64 },
@@ -2357,6 +2376,16 @@ impl ChatHandle {
         self.request(ChatCommand::Download(file_id));
     }
 
+    /// Finds the oldest unread mention; answered by `ChatEvent::MentionAt`.
+    pub fn next_mention(&self) {
+        self.request(ChatCommand::NextMention);
+    }
+
+    /// Members whose name starts like `query`; answered by `ChatEvent::Members`.
+    pub fn search_members(&self, query: String) {
+        self.request(ChatCommand::SearchMembers(query));
+    }
+
     /// Sticker sets for the picker; answered by `ChatEvent::PickerTabs`.
     pub fn load_picker_tabs(&self) {
         self.request(ChatCommand::LoadPickerTabs);
@@ -2565,6 +2594,18 @@ async fn handle_updates(
                 shared.chat_avatars.lock().unwrap().insert(u.chat_id, avatar.clone());
                 chats.entry(u.chat_id).or_default().avatar = avatar;
                 Some(u.chat_id)
+            }
+            Update::ChatUnreadMentionCount(u) => {
+                if let Some(listener) = shared.listener(u.chat_id) {
+                    listener(ChatEvent::Mentions(u.unread_mention_count));
+                }
+                None
+            }
+            Update::MessageMentionRead(u) => {
+                if let Some(listener) = shared.listener(u.chat_id) {
+                    listener(ChatEvent::Mentions(u.unread_mention_count));
+                }
+                None
             }
             Update::ChatDraftMessage(u) => {
                 let state = chats.entry(u.chat_id).or_default();
@@ -3543,7 +3584,7 @@ async fn run_chat_command(
             Ok(())
         }
         ChatCommand::LoadInitial { focus } => {
-            let ReadState { last_read, last_id, read_outbox, unread_count, draft } =
+            let ReadState { last_read, last_id, read_outbox, unread_count, unread_mentions, draft } =
                 read_state(chat_id, topic, client_id).await?;
             let mut opened = ChatEvent::Opened {
                 messages: Vec::new(),
@@ -3611,6 +3652,7 @@ async fn run_chat_command(
             };
             if let Some(listener) = shared.topic_listener(chat_id, topic) {
                 listener(ChatEvent::Access(access));
+                listener(ChatEvent::Mentions(unread_mentions));
                 if !draft.is_empty() {
                     listener(ChatEvent::Draft(draft));
                 }
@@ -3653,6 +3695,41 @@ async fn run_chat_command(
         ChatCommand::Seen(ids) => {
             let source = Some(history_source(topic));
             functions::view_messages(chat_id, ids, source, false, client_id).await
+        }
+        ChatCommand::NextMention => {
+            let filter = Some(tdlib_rs::enums::SearchMessagesFilter::UnreadMention);
+            let found = functions::search_chat_messages(chat_id, topic_input(topic), String::new(), None, 0, 0, 100, filter, client_id).await?;
+            let tdlib_rs::enums::FoundChatMessages::FoundChatMessages(found) = found;
+            // Newest first: the last one is the oldest, read first as in Telegram.
+            if let Some(oldest) = found.messages.last() {
+                if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                    listener(ChatEvent::MentionAt(oldest.id));
+                }
+            }
+            Ok(())
+        }
+        ChatCommand::SearchMembers(query) => {
+            let filter = tdlib_rs::enums::ChatMembersFilter::Mention(types::ChatMembersFilterMention { topic_id: topic_input(topic) });
+            let tdlib_rs::enums::ChatMembers::ChatMembers(found) =
+                functions::search_chat_members(chat_id, query.clone(), 20, Some(filter), client_id).await?;
+            let me = match functions::get_me(client_id).await {
+                Ok(tdlib_rs::enums::User::User(me)) => me.id,
+                Err(_) => 0,
+            };
+            let mut members = Vec::new();
+            for member in &found.members {
+                let tdlib_rs::enums::MessageSender::User(u) = &member.member_id else { continue };
+                let Ok(tdlib_rs::enums::User::User(user)) = functions::get_user(u.user_id, client_id).await else { continue };
+                if user.id == me {
+                    continue;
+                }
+                let username = user.usernames.as_ref().and_then(|n| n.active_usernames.first().cloned()).unwrap_or_default();
+                members.push(MemberHint { user_id: user.id, name: user_name(&user), username });
+            }
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::Members { query, members });
+            }
+            Ok(())
         }
         ChatCommand::LoadPickerTabs => {
             let tdlib_rs::enums::StickerSets::StickerSets(sets) =
@@ -4099,6 +4176,7 @@ struct ReadState {
     last_id: i64,
     read_outbox: i64,
     unread_count: i32,
+    unread_mentions: i32,
     /// The draft's text.
     draft: Option<types::FormattedText>,
 }
@@ -4135,6 +4213,7 @@ async fn read_state(chat_id: i64, topic: i32, client_id: i32) -> Result<ReadStat
             last_id: t.last_message.as_ref().map_or(0, |m| m.id),
             read_outbox: t.last_read_outbox_message_id,
             unread_count: t.unread_count,
+            unread_mentions: t.unread_mention_count,
             draft: draft_text(&t.draft_message),
         });
     }
@@ -4144,6 +4223,7 @@ async fn read_state(chat_id: i64, topic: i32, client_id: i32) -> Result<ReadStat
         last_id: chat.last_message.as_ref().map_or(0, |m| m.id),
         read_outbox: chat.last_read_outbox_message_id,
         unread_count: chat.unread_count,
+        unread_mentions: chat.unread_mention_count,
         draft: draft_text(&chat.draft_message),
     })
 }
