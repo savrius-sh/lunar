@@ -49,6 +49,13 @@ pub mod qobject {
         /// isPinned, isClosed, unread, mentions, lastMessage, lastSender, date}];
         /// "" until `loadTopics` is answered.
         #[qproperty(QString, topics, READ, NOTIFY)]
+        /// Who is on the other side, as JSON: {kind: "user", presence, lastSeen}
+        /// (presence as in the profile), {kind: "bot" | "me"}, {kind: "group",
+        /// members} or {kind: "channel", subscribers}; "" until known.
+        #[qproperty(QString, peer, READ, NOTIFY)]
+        /// Who is typing (or recording, sending…) now, as JSON [{name, action}];
+        /// see `ChatEvent::Action` for the actions.
+        #[qproperty(QString, typing, READ, NOTIFY)]
         #[qproperty(bool, loading, READ, NOTIFY)]
         #[qproperty(bool, complete, READ, NOTIFY)]
         #[qproperty(bool, newer_complete, cxx_name = "newerComplete", READ, NOTIFY)]
@@ -81,6 +88,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openTopic"]
         fn open_topic(self: Pin<&mut MessageModel>, topic_id: i32);
+        /// Tells the other side the user is typing; call it as they type.
+        #[qinvokable]
+        #[cxx_name = "sendTyping"]
+        fn send_typing(self: Pin<&mut MessageModel>);
+        /// Forgets typing that was not renewed for 6 seconds; call it now and then.
+        #[qinvokable]
+        #[cxx_name = "pruneTyping"]
+        fn prune_typing(self: Pin<&mut MessageModel>);
         /// Keeps typed text (markdown) as the chat's draft; "" drops it.
         #[qinvokable]
         #[cxx_name = "saveDraft"]
@@ -386,6 +401,12 @@ pub struct MessageModelRust {
     chat_id: i64,
     topic_id: i32,
     topics: QString,
+    peer: QString,
+    typing: QString,
+    /// Who acts now: sender id, name, action, since when.
+    actions: Vec<(i64, String, &'static str, std::time::Instant)>,
+    /// When `sendTyping` last told TDLib.
+    typing_sent: Option<std::time::Instant>,
     loading: bool,
     complete: bool,
     newer_complete: bool,
@@ -417,6 +438,44 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn send_typing(mut self: Pin<&mut Self>) {
+        // TDLib's action lasts about 5 s: once every 4 is enough.
+        if self.typing_sent.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(4)) {
+            return;
+        }
+        if let Some(chat) = &self.chat {
+            chat.typing();
+        }
+        self.as_mut().rust_mut().typing_sent = Some(std::time::Instant::now());
+    }
+
+    fn prune_typing(mut self: Pin<&mut Self>) {
+        let before = self.actions.len();
+        self.as_mut().rust_mut().actions.retain(|a| a.3.elapsed() < std::time::Duration::from_secs(6));
+        if self.actions.len() != before {
+            self.as_mut().publish_typing();
+        }
+    }
+
+    fn publish_typing(mut self: Pin<&mut Self>) {
+        let items: Vec<serde_json::Value> =
+            self.actions.iter().map(|(_, name, action, _)| serde_json::json!({ "name": name, "action": action })).collect();
+        let json = if items.is_empty() { String::new() } else { serde_json::Value::Array(items).to_string() };
+        let json = QString::from(&json);
+        if self.typing != json {
+            self.as_mut().rust_mut().typing = json;
+            self.as_mut().typing_changed();
+        }
+    }
+
+    fn put_peer(mut self: Pin<&mut Self>, json: String) {
+        let json = QString::from(&json);
+        if self.peer != json {
+            self.as_mut().rust_mut().peer = json;
+            self.as_mut().peer_changed();
+        }
     }
 
     fn save_draft(self: Pin<&mut Self>, text: &QString, reply_to: i64) {
@@ -466,6 +525,7 @@ impl qobject::MessageModel {
         }
         // Kept when only the topic changes, so a forum stays one.
         self.as_mut().set_access(QString::default());
+        self.as_mut().put_peer(String::new());
         self.as_mut().put_topics(QString::default());
         self.as_mut().show(chat_id, 0, message_id);
     }
@@ -481,6 +541,9 @@ impl qobject::MessageModel {
     fn show(mut self: Pin<&mut Self>, chat_id: i64, topic_id: i32, message_id: i64) {
         let Some(backend) = tg::backend() else { return };
         self.as_mut().clear();
+        self.as_mut().rust_mut().actions.clear();
+        self.as_mut().rust_mut().typing_sent = None;
+        self.as_mut().publish_typing();
         self.as_mut().set_complete(false);
         self.as_mut().set_newer_complete(true);
         self.as_mut().set_first_unread(0);
@@ -791,6 +854,16 @@ impl qobject::MessageModel {
                 }
             }
             ChatEvent::Replaced { old_id, message } => {
+                // The quote was asked for under the temporary id: keep it under
+                // the server's, or ask again if it has not come yet.
+                let preview = self.as_mut().rust_mut().replies.remove(&old_id);
+                // A failed lookup for the pending message is not the answer.
+                if let Some(preview) = preview.filter(|p| p.kind != tg::MessageKind::Deleted) {
+                    self.as_mut().rust_mut().replies.insert(message.id, preview);
+                    self.as_mut().rust_mut().asked_replies.insert(message.id);
+                } else {
+                    self.as_mut().want_replies(std::slice::from_ref(&message));
+                }
                 if let Some(at) = self.find(old_id) {
                     self.replace_item(at, message);
                 }
@@ -811,6 +884,34 @@ impl qobject::MessageModel {
                     message.edited = true;
                     self.replace_item(at, message);
                 }
+            }
+            ChatEvent::Peer(peer) => {
+                let json = match peer {
+                    tg::Peer::User(presence) => {
+                        let (presence, last_seen) = presence.parts();
+                        serde_json::json!({ "kind": "user", "presence": presence, "lastSeen": last_seen })
+                    }
+                    tg::Peer::Bot => serde_json::json!({ "kind": "bot" }),
+                    tg::Peer::Me => serde_json::json!({ "kind": "me" }),
+                    tg::Peer::Group { members } => serde_json::json!({ "kind": "group", "members": members }),
+                    tg::Peer::Channel { subscribers } => serde_json::json!({ "kind": "channel", "subscribers": subscribers }),
+                };
+                self.as_mut().put_peer(json.to_string());
+            }
+            ChatEvent::Presence(presence) => {
+                // Only a person's chat shows presence.
+                if self.peer.to_string().contains("\"user\"") {
+                    let (presence, last_seen) = presence.parts();
+                    let json = serde_json::json!({ "kind": "user", "presence": presence, "lastSeen": last_seen });
+                    self.as_mut().put_peer(json.to_string());
+                }
+            }
+            ChatEvent::Action { sender_id, name, action } => {
+                self.as_mut().rust_mut().actions.retain(|a| a.0 != sender_id);
+                if !action.is_empty() {
+                    self.as_mut().rust_mut().actions.push((sender_id, name, action, std::time::Instant::now()));
+                }
+                self.as_mut().publish_typing();
             }
             ChatEvent::Draft(text) => {
                 self.as_mut().draft_ready(&QString::from(&text));

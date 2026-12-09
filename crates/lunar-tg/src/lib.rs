@@ -1731,6 +1731,12 @@ pub enum ChatEvent {
     MarkedEdited(i64),
     /// The draft left in this chat (or topic), as markdown: after opening.
     Draft(String),
+    /// Who is on the other side, for the header: after opening.
+    Peer(Peer),
+    /// The other side of a private chat came online or went away.
+    Presence(Presence),
+    /// Someone is typing (or recording, sending a file…); `action` "" stopped.
+    Action { sender_id: i64, name: String, action: &'static str },
     /// A message's text as markdown, to edit it (`ChatHandle::load_edit_text`).
     EditText { id: i64, text: String },
     /// Emoji the user may react with to a message, most used first.
@@ -1774,6 +1780,67 @@ pub enum ChatEvent {
     /// A topic was renamed, closed, read…: the list is out of date.
     TopicsChanged,
     Error(String),
+}
+
+/// What a chat's header says under its name.
+#[derive(Clone, Copy, Debug)]
+pub enum Peer {
+    /// A person: when they were last seen.
+    User(Presence),
+    Bot,
+    /// Saved Messages: nothing to say.
+    Me,
+    Group { members: i32 },
+    Channel { subscribers: i32 },
+}
+
+/// A chat action as a word for the UI: "typing", "voice", "video", "videonote",
+/// "photo", "file", "sticker", "" for none (cancelled) or one not shown.
+fn action_word(action: &tdlib_rs::enums::ChatAction) -> &'static str {
+    use tdlib_rs::enums::ChatAction as A;
+    match action {
+        A::Typing => "typing",
+        A::RecordingVoiceNote | A::UploadingVoiceNote(_) => "voice",
+        A::RecordingVideo | A::UploadingVideo(_) => "video",
+        A::RecordingVideoNote | A::UploadingVideoNote(_) => "videonote",
+        A::UploadingPhoto(_) => "photo",
+        A::UploadingDocument(_) => "file",
+        A::ChoosingSticker => "sticker",
+        _ => "",
+    }
+}
+
+async fn peer(chat_id: i64, client_id: i32) -> Result<Peer, types::Error> {
+    let tdlib_rs::enums::Chat::Chat(chat) = functions::get_chat(chat_id, client_id).await?;
+    Ok(match &chat.r#type {
+        ChatType::Private(p) => {
+            let tdlib_rs::enums::User::User(user) = functions::get_user(p.user_id, client_id).await?;
+            let tdlib_rs::enums::User::User(me) = functions::get_me(client_id).await?;
+            if user.id == me.id {
+                Peer::Me
+            } else if matches!(user.r#type, tdlib_rs::enums::UserType::Bot(_)) {
+                Peer::Bot
+            } else {
+                Peer::User(Presence::of(&user.status))
+            }
+        }
+        ChatType::Secret(p) => {
+            let tdlib_rs::enums::User::User(user) = functions::get_user(p.user_id, client_id).await?;
+            Peer::User(Presence::of(&user.status))
+        }
+        ChatType::BasicGroup(g) => {
+            let tdlib_rs::enums::BasicGroup::BasicGroup(group) = functions::get_basic_group(g.basic_group_id, client_id).await?;
+            Peer::Group { members: group.member_count }
+        }
+        ChatType::Supergroup(g) => {
+            let tdlib_rs::enums::Supergroup::Supergroup(group) = functions::get_supergroup(g.supergroup_id, client_id).await?;
+            if group.is_channel {
+                Peer::Channel { subscribers: group.member_count }
+            } else {
+                Peer::Group { members: group.member_count }
+            }
+        }
+    })
 }
 
 /// A forum topic: one thread of a group split into topics.
@@ -1841,6 +1908,8 @@ enum ChatCommand {
     LoadEditText(i64),
     /// Keeps what is typed (markdown) as the chat's draft; "" removes it.
     SaveDraft { text: String, reply_to: i64 },
+    /// The user is typing: the other side sees it for a few seconds.
+    Typing,
     /// New text (markdown) for a message, or new caption for media.
     Edit { id: i64, text: String },
 }
@@ -2176,6 +2245,11 @@ impl ChatHandle {
         self.request(ChatCommand::Download(file_id));
     }
 
+    /// Shows the other side that the user is typing (lasts about 5 s).
+    pub fn typing(&self) {
+        self.request(ChatCommand::Typing);
+    }
+
     /// Keeps typed text as the draft, synced to other devices; "" drops it.
     pub fn save_draft(&self, text: String, reply_to: i64) {
         self.request(ChatCommand::SaveDraft { text, reply_to });
@@ -2501,6 +2575,30 @@ async fn handle_updates(
                     let message = shared.row(&u.message);
                     listener(ChatEvent::Replaced { old_id: u.old_message_id, message });
                     listener(ChatEvent::Error(u.error.message));
+                }
+                None
+            }
+            // A private chat's id is the other user's id.
+            Update::UserStatus(u) => {
+                if let Some(listener) = shared.listener(u.user_id) {
+                    listener(ChatEvent::Presence(Presence::of(&u.status)));
+                }
+                None
+            }
+            Update::ChatAction(u) => {
+                let topic = shared.open_topic(u.chat_id);
+                let here = topic == 0
+                    || match &u.topic_id {
+                        Some(tdlib_rs::enums::MessageTopic::Forum(f)) => f.forum_topic_id == topic,
+                        None => topic == GENERAL_TOPIC,
+                        Some(_) => false,
+                    };
+                if let (true, Some(listener)) = (here, shared.listener(u.chat_id)) {
+                    let (sender_id, name) = match &u.sender_id {
+                        MessageSender::User(s) => (s.user_id, shared.user_names.lock().unwrap().get(&s.user_id).cloned()),
+                        MessageSender::Chat(s) => (s.chat_id, shared.chat_titles.lock().unwrap().get(&s.chat_id).cloned()),
+                    };
+                    listener(ChatEvent::Action { sender_id, name: name.unwrap_or_default(), action: action_word(&u.action) });
                 }
                 None
             }
@@ -3363,6 +3461,13 @@ async fn run_chat_command(
                 if !draft.is_empty() {
                     listener(ChatEvent::Draft(draft));
                 }
+            }
+            if let Ok(peer) = peer(chat_id, client_id).await {
+                if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                    listener(ChatEvent::Peer(peer));
+                }
+            }
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
                 // Nothing unread (or TDLib had nothing around it): open at the newest
                 // messages; the model asks for them with `LoadHistory`.
                 listener(opened);
@@ -3395,6 +3500,10 @@ async fn run_chat_command(
         ChatCommand::Seen(ids) => {
             let source = Some(history_source(topic));
             functions::view_messages(chat_id, ids, source, false, client_id).await
+        }
+        ChatCommand::Typing => {
+            let action = Some(tdlib_rs::enums::ChatAction::Typing);
+            functions::send_chat_action(chat_id, topic_input(topic), action, client_id).await
         }
         ChatCommand::SaveDraft { text, reply_to } => {
             let draft = if text.trim().is_empty() {

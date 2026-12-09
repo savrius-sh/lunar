@@ -524,15 +524,92 @@ Item {
             Text {
                 width: parent.width
                 visible: text !== ""
-                color: messages.errorText !== "" ? page.theme.danger : page.theme.muted
+                color: messages.errorText !== "" ? page.theme.danger
+                     : !messages.loading && (page.typingText !== "" || (page.peer !== null && page.peer.presence === "online"))
+                       && messages.topicId === 0 && !page.showTopics ? page.theme.accent : page.theme.muted
                 elide: Text.ElideRight
                 font.pixelSize: 12
                 text: messages.errorText !== "" ? page.theme.errorMessage(messages.errorText)
                     : messages.loading ? qsTr("Loading…")
+                    : page.typingText !== "" ? page.typingText
                     : messages.topicId !== 0 ? page.title
-                    : page.showTopics ? qsTr("%n topic(s)", "", page.topics.length) : ""
+                    : page.showTopics ? qsTr("%n topic(s)", "", page.topics.length)
+                    : page.peerText
             }
         }
+    }
+
+    // "online", "last seen today at 14:05"… for a person; members for groups.
+    readonly property var peer: messages.peer !== "" ? JSON.parse(messages.peer) : null
+    readonly property string peerText: {
+        if (peer === null)
+            return "";
+        switch (peer.kind) {
+        case "bot":
+            return qsTr("bot");
+        case "group":
+            return qsTr("%n member(s)", "", peer.members);
+        case "channel":
+            return qsTr("%n subscriber(s)", "", peer.subscribers);
+        case "user":
+            break;
+        default:
+            return "";
+        }
+        switch (peer.presence) {
+        case "online":
+            return qsTr("online");
+        case "offline": {
+            const seen = new Date(peer.lastSeen * 1000);
+            const today = new Date();
+            const time = seen.toLocaleTimeString(Qt.locale(), "HH:mm");
+            if (seen.toDateString() === today.toDateString())
+                return qsTr("last seen today at %1").arg(time);
+            const yesterday = new Date(today.getTime() - 24 * 3600 * 1000);
+            if (seen.toDateString() === yesterday.toDateString())
+                return qsTr("last seen yesterday at %1").arg(time);
+            return qsTr("last seen %1").arg(seen.toLocaleDateString(Qt.locale(), "dd.MM.yy"));
+        }
+        case "recently":
+            return qsTr("last seen recently");
+        case "lastweek":
+            return qsTr("last seen within a week");
+        case "lastmonth":
+            return qsTr("last seen within a month");
+        default:
+            return qsTr("last seen a long time ago");
+        }
+    }
+    // "typing…", "Olena is typing…", "Olena and Taras are typing…".
+    readonly property var typingList: messages.typing !== "" ? JSON.parse(messages.typing) : []
+    readonly property string typingText: {
+        const list = typingList;
+        if (list.length === 0)
+            return "";
+        if (list.length > 1) {
+            if (list.length === 2)
+                return qsTr("%1 and %2 are typing…").arg(list[0].name).arg(list[1].name);
+            return qsTr("%n people are typing…", "", list.length);
+        }
+        const one = list[0];
+        const words = {
+            typing: qsTr("typing…"),
+            voice: qsTr("recording a voice message…"),
+            video: qsTr("recording a video…"),
+            videonote: qsTr("recording a video message…"),
+            photo: qsTr("sending a photo…"),
+            file: qsTr("sending a file…"),
+            sticker: qsTr("choosing a sticker…"),
+        };
+        const word = words[one.action] || words.typing;
+        // In a private chat it can only be them.
+        return peer !== null && peer.kind === "user" || one.name === "" ? word : one.name + " " + word;
+    }
+    Timer {
+        interval: 2000
+        repeat: true
+        running: page.typingList.length > 0
+        onTriggered: messages.pruneTyping()
     }
 
     // A forum's topics, over the messages and the field.
@@ -1480,7 +1557,13 @@ Item {
                 id: input
 
                 // Typing (not editing a sent message) updates the draft.
-                onTextChanged: if (!page.quiet && page.editing === null) draftTimer.restart()
+                onTextChanged: {
+                    if (page.quiet || page.editing !== null)
+                        return;
+                    draftTimer.restart();
+                    if (text !== "")
+                        messages.sendTyping();
+                }
 
                 focus: true
                 wrapMode: TextEdit.Wrap
