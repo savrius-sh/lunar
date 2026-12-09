@@ -141,8 +141,44 @@ Item {
 
     // The message being answered: {id, sender, kind, text}, or null.
     property var replyTo: null
+    // Our message being edited: {id, preview}, or null. Its text (as markdown)
+    // goes into the field once `editTextReady` brings it.
+    property var editing: null
+
+    function startEdit(id) {
+        if (id === 0)
+            return;
+        replyTo = null;
+        editing = { id: id, preview: "" };
+        messages.loadEditText(id);
+    }
+    function cancelEdit() {
+        if (editing === null)
+            return;
+        editing = null;
+        input.clear();
+    }
+    Connections {
+        target: messages
+        function onEditTextReady(messageId, text) {
+            if (page.editing === null || page.editing.id !== messageId)
+                return;
+            page.editing = { id: messageId, preview: text };
+            input.text = text;
+            input.cursorPosition = input.length;
+            input.forceActiveFocus();
+        }
+    }
 
     function submit() {
+        if (editing !== null) {
+            if (input.text.trim().length === 0)
+                return;
+            messages.editMessage(editing.id, input.text);
+            editing = null;
+            input.clear();
+            return;
+        }
         if (input.text.trim().length === 0 || (access !== null && !access.canSend))
             return;
         messages.send(input.text, replyTo !== null ? replyTo.id : 0);
@@ -302,6 +338,7 @@ Item {
         Qt.callLater(page.reopen);
         input.clear();
         replyTo = null;
+        editing = null;
         input.forceActiveFocus();
     }
 
@@ -313,11 +350,19 @@ Item {
         property int sendState
         property bool outgoing
         property real messageId
+        property bool edited
         property color tint
         property color readTint: page.theme.accent
 
         spacing: 4
 
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: metaRow.edited
+            color: metaRow.tint
+            font.pixelSize: 11
+            text: qsTr("edited")
+        }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             color: metaRow.tint
@@ -359,7 +404,14 @@ Item {
         enabled: !viewer.visible
         sequences: [StandardKey.Back, "Esc"]
         // Esc first drops a reply being written.
-        onActivated: page.replyTo !== null ? page.replyTo = null : page.goBack()
+        onActivated: {
+            if (page.editing !== null)
+                page.cancelEdit();
+            else if (page.replyTo !== null)
+                page.replyTo = null;
+            else
+                page.goBack();
+        }
     }
 
     Rectangle {
@@ -758,6 +810,7 @@ Item {
             required property string forwardFrom
             required property string waveform
             required property bool lottie
+            required property bool edited
             readonly property var replyInfo: reply !== "" ? JSON.parse(reply) : null
             readonly property var reactionList: reactions !== "" ? JSON.parse(reactions) : []
             // Sent messages can take reactions; pending and failed ones cannot.
@@ -957,6 +1010,7 @@ Item {
                         sendState: bubbleRow.sendState
                         outgoing: bubbleRow.isOutgoing
                         messageId: bubbleRow.messageId
+                        edited: bubbleRow.edited
                         tint: bubbleRow.sendState === 2 ? page.theme.danger : "#ffffff"
                         readTint: "#ffffff"
                     }
@@ -1169,6 +1223,7 @@ Item {
                         sendState: bubbleRow.sendState
                         outgoing: bubbleRow.isOutgoing
                         messageId: bubbleRow.messageId
+                        edited: bubbleRow.edited
                         tint: bubbleRow.sendState === 2 ? page.theme.danger : page.theme.muted
                     }
                 }
@@ -1249,7 +1304,7 @@ Item {
         id: replyBar
 
         anchors { left: parent.left; right: parent.right; bottom: composer.top }
-        height: page.replyTo !== null && page.canWrite ? 48 : 0
+        height: (page.replyTo !== null || page.editing !== null) && page.canWrite ? 48 : 0
         visible: height > 0
         color: page.theme.bg
 
@@ -1259,7 +1314,7 @@ Item {
             anchors { left: parent.left; leftMargin: 18; verticalCenter: parent.verticalCenter }
             width: 20
             height: 20
-            name: "reply"
+            name: page.editing !== null ? "edit" : "reply"
             color: page.theme.accent
         }
         Rectangle {
@@ -1277,7 +1332,8 @@ Item {
                 elide: Text.ElideRight
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
-                text: page.replyTo !== null ? qsTr("Reply to %1").arg(page.replyTo.sender) : ""
+                text: page.editing !== null ? qsTr("Edit message")
+                    : page.replyTo !== null ? qsTr("Reply to %1").arg(page.replyTo.sender) : ""
             }
             Text {
                 width: parent.width
@@ -1286,7 +1342,8 @@ Item {
                 maximumLineCount: 1
                 textFormat: Text.PlainText
                 font.pixelSize: 13
-                text: page.replyTo !== null ? page.theme.messageText(page.replyTo.kind, page.replyTo.text).replace(/\n/g, " ") : ""
+                text: page.editing !== null ? page.editing.preview.replace(/\n/g, " ")
+                    : page.replyTo !== null ? page.theme.messageText(page.replyTo.kind, page.replyTo.text).replace(/\n/g, " ") : ""
             }
         }
         ToolButton {
@@ -1295,8 +1352,8 @@ Item {
             anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
             width: 32
             height: 32
-            Accessible.name: qsTr("Cancel reply")
-            onClicked: page.replyTo = null
+            Accessible.name: page.editing !== null ? qsTr("Cancel editing") : qsTr("Cancel reply")
+            onClicked: page.editing !== null ? page.cancelEdit() : page.replyTo = null
 
             contentItem: Item {
                 Icon {
@@ -1399,6 +1456,16 @@ Item {
 
                 // Enter sends, Shift+Enter starts a new line.
                 Keys.onPressed: event => {
+                    // Up in an empty field edits our last message, as in Telegram.
+                    if (event.key === Qt.Key_Up && input.text === "" && page.editing === null
+                            && event.modifiers === Qt.NoModifier) {
+                        const own = messages.lastOwnMessage();
+                        if (own !== 0) {
+                            event.accepted = true;
+                            page.startEdit(own);
+                            return;
+                        }
+                    }
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                             && !(event.modifiers & Qt.ShiftModifier)) {
                         event.accepted = true;
@@ -1691,9 +1758,16 @@ Item {
             visible: page.canWrite && (page.access === null || page.access.canSend)
             height: visible ? implicitHeight : 0
             onTriggered: {
+                page.cancelEdit();
                 page.replyTo = messageMenu.quote;
                 input.forceActiveFocus();
             }
+        }
+        MenuItem {
+            text: qsTr("Edit")
+            visible: messageMenu.props !== null && messageMenu.props.canEdit === true
+            height: visible ? implicitHeight : 0
+            onTriggered: page.startEdit(messageMenu.messageId)
         }
         MenuItem {
             text: qsTr("Forward")

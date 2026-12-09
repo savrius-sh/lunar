@@ -1302,6 +1302,8 @@ pub struct MessageRow {
     pub has_reply: bool,
     /// Forwarded: who wrote the original ("" when not forwarded).
     pub forward_from: String,
+    /// Changed after it was sent.
+    pub edited: bool,
 }
 
 /// The message another one answers, as the quote above the answer shows it.
@@ -1722,7 +1724,11 @@ pub enum ChatEvent {
     /// A still of this video (file id) is ready: see `video_frame`.
     FrameReady(i32),
     /// What the context menu offers for a message.
-    MessageMenu { id: i64, can_delete: bool, can_delete_for_all: bool, link: String },
+    MessageMenu { id: i64, can_delete: bool, can_delete_for_all: bool, can_edit: bool, link: String },
+    /// A message was edited (its new content comes as `Edited`).
+    MarkedEdited(i64),
+    /// A message's text as markdown, to edit it (`ChatHandle::load_edit_text`).
+    EditText { id: i64, text: String },
     /// Emoji the user may react with to a message, most used first.
     AvailableReactions { id: i64, reactions: Vec<ReactionKey> },
     /// What the user may do in the chat: after opening, and when it changes.
@@ -1827,6 +1833,10 @@ enum ChatCommand {
     Delete { ids: Vec<i64>, revoke: bool },
     /// Answered by `ChatEvent::Topics`.
     LoadTopics,
+    /// Answered by `ChatEvent::EditText`.
+    LoadEditText(i64),
+    /// New text (markdown) for a message, or new caption for media.
+    Edit { id: i64, text: String },
 }
 
 enum Request {
@@ -1947,6 +1957,7 @@ impl Shared {
             emoji_ids: message_emoji_ids(message),
             has_reply: matches!(message.reply_to, Some(tdlib_rs::enums::MessageReplyTo::Message(_))),
             forward_from: message.forward_info.as_ref().map(|f| self.origin_name(&f.origin)).unwrap_or_default(),
+            edited: message.edit_date > 0,
             state: match message.sending_state {
                 None => SendState::Sent,
                 Some(MessageSendingState::Pending(_)) => SendState::Pending,
@@ -2157,6 +2168,17 @@ impl ChatHandle {
     /// Starts downloading a file; progress comes as `ChatEvent::File`.
     pub fn download(&self, file_id: i32) {
         self.request(ChatCommand::Download(file_id));
+    }
+
+    /// A message's text as markdown, to put in the field: `ChatEvent::EditText`.
+    pub fn load_edit_text(&self, message_id: i64) {
+        self.request(ChatCommand::LoadEditText(message_id));
+    }
+
+    /// Replaces a message's text (or a media message's caption); markdown as in
+    /// `send_text`. TDLib answers with the new content.
+    pub fn edit(&self, message_id: i64, text: String) {
+        self.request(ChatCommand::Edit { id: message_id, text });
     }
 
     /// The forum's topics; answered by `ChatEvent::Topics`.
@@ -2449,6 +2471,12 @@ async fn handle_updates(
                     let message = shared.row(&u.message);
                     listener(ChatEvent::Replaced { old_id: u.old_message_id, message });
                     listener(ChatEvent::Error(u.error.message));
+                }
+                None
+            }
+            Update::MessageEdited(u) => {
+                if let Some(listener) = shared.listener(u.chat_id) {
+                    listener(ChatEvent::MarkedEdited(u.message_id));
                 }
                 None
             }
@@ -3185,6 +3213,7 @@ async fn run_chat_command(
                     id: message_id,
                     can_delete: props.can_be_deleted_only_for_self || props.can_be_deleted_for_all_users,
                     can_delete_for_all: props.can_be_deleted_for_all_users,
+                    can_edit: props.can_be_edited,
                     link,
                 });
             }
@@ -3329,6 +3358,34 @@ async fn run_chat_command(
         ChatCommand::Seen(ids) => {
             let source = Some(history_source(topic));
             functions::view_messages(chat_id, ids, source, false, client_id).await
+        }
+        ChatCommand::LoadEditText(message_id) => {
+            let tdlib_rs::enums::Message::Message(message) = functions::get_message(chat_id, message_id, client_id).await?;
+            let text = match content_formatted(&message.content) {
+                Some(text) => match functions::get_markdown_text(text.clone(), client_id).await {
+                    Ok(tdlib_rs::enums::FormattedText::FormattedText(md)) => md.text,
+                    Err(_) => text.text.clone(),
+                },
+                None => String::new(),
+            };
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::EditText { id: message_id, text });
+            }
+            Ok(())
+        }
+        ChatCommand::Edit { id, text } => {
+            let tdlib_rs::enums::Message::Message(message) = functions::get_message(chat_id, id, client_id).await?;
+            let text = formatted(text, client_id).await;
+            if matches!(message.content, MessageContent::MessageText(_)) {
+                let content = InputMessageContent::InputMessageText(types::InputMessageText {
+                    text,
+                    link_preview_options: None,
+                    clear_draft: false,
+                });
+                functions::edit_message_text(chat_id, id, content, client_id).await.map(drop)
+            } else {
+                functions::edit_message_caption(chat_id, id, Some(text), false, client_id).await.map(drop)
+            }
         }
         ChatCommand::LoadTopics => {
             let tdlib_rs::enums::ForumTopics::ForumTopics(list) =

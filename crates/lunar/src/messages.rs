@@ -81,6 +81,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openTopic"]
         fn open_topic(self: Pin<&mut MessageModel>, topic_id: i32);
+        /// Asks for a message's text as markdown; `editTextReady` follows.
+        #[qinvokable]
+        #[cxx_name = "loadEditText"]
+        fn load_edit_text(self: Pin<&mut MessageModel>, message_id: i64);
+        /// Replaces a message's text (or caption) with `text` (markdown).
+        #[qinvokable]
+        #[cxx_name = "editMessage"]
+        fn edit_message(self: Pin<&mut MessageModel>, message_id: i64, text: &QString);
+        /// Our newest sent message that has text, to edit with the Up key; 0 if none.
+        #[qinvokable]
+        #[cxx_name = "lastOwnMessage"]
+        fn last_own_message(self: &MessageModel) -> i64;
         /// Asks for the forum's topics; `topics` follows.
         #[qinvokable]
         #[cxx_name = "loadTopics"]
@@ -193,7 +205,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "focusAt"]
         fn focus_at(self: Pin<&mut MessageModel>, row: i32, message_id: i64);
-        /// After `loadMenu()`: {canDelete, canDeleteForAll, link} as JSON.
+        /// After `loadEditText()`: the message's text as markdown.
+        #[qsignal]
+        #[cxx_name = "editTextReady"]
+        fn edit_text_ready(self: Pin<&mut MessageModel>, message_id: i64, text: &QString);
+        /// After `loadMenu()`: {canDelete, canDeleteForAll, canEdit, link} as JSON.
         #[qsignal]
         #[cxx_name = "menuReady"]
         fn menu_ready(self: Pin<&mut MessageModel>, message_id: i64, menu: &QString);
@@ -299,6 +315,8 @@ const ROLE_FORWARD: i32 = 287;
 const ROLE_WAVEFORM: i32 = 288;
 /// A TGS sticker: animated with Qt Lottie when it is installed (`lottiePath`).
 const ROLE_LOTTIE: i32 = 289;
+/// Changed after it was sent ("edited" by the time).
+const ROLE_EDITED: i32 = 290;
 
 const MEDIA_ROLES: [(i32, &str); 13] = [
     (ROLE_FILE_ID, "fileId"),
@@ -391,6 +409,26 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn load_edit_text(self: Pin<&mut Self>, message_id: i64) {
+        if let Some(chat) = &self.chat {
+            chat.load_edit_text(message_id);
+        }
+    }
+
+    fn edit_message(self: Pin<&mut Self>, message_id: i64, text: &QString) {
+        if let Some(chat) = &self.chat {
+            chat.edit(message_id, text.to_string());
+        }
+    }
+
+    fn last_own_message(&self) -> i64 {
+        self.rows
+            .iter()
+            .flat_map(|g| g.items.iter().rev())
+            .find(|m| m.is_outgoing && m.state == tg::SendState::Sent && m.kind == tg::MessageKind::Text)
+            .map_or(0, |m| m.id)
     }
 
     fn load_topics(self: Pin<&mut Self>) {
@@ -753,6 +791,16 @@ impl qobject::MessageModel {
                     self.replace_item(at, message);
                 }
             }
+            ChatEvent::MarkedEdited(id) => {
+                if let Some(at) = self.find(id) {
+                    let mut message = self.rows[at.0].items[at.1].clone();
+                    message.edited = true;
+                    self.replace_item(at, message);
+                }
+            }
+            ChatEvent::EditText { id, text } => {
+                self.as_mut().edit_text_ready(id, &QString::from(&text));
+            }
             ChatEvent::Deleted(ids) => {
                 for id in ids {
                     let Some((g, i)) = self.find(id) else { continue };
@@ -808,8 +856,8 @@ impl qobject::MessageModel {
                     self.replace_item(at, message);
                 }
             }
-            ChatEvent::MessageMenu { id, can_delete, can_delete_for_all, link } => {
-                let json = serde_json::json!({ "canDelete": can_delete, "canDeleteForAll": can_delete_for_all, "link": link });
+            ChatEvent::MessageMenu { id, can_delete, can_delete_for_all, can_edit, link } => {
+                let json = serde_json::json!({ "canDelete": can_delete, "canDeleteForAll": can_delete_for_all, "canEdit": can_edit, "link": link });
                 self.as_mut().menu_ready(id, &QString::from(&json.to_string()));
             }
             ChatEvent::Reply { id, preview } => {
@@ -1074,6 +1122,7 @@ impl qobject::MessageModel {
             }
             ROLE_FORWARD => QVariant::from(&QString::from(&group.caption().forward_from)),
             ROLE_LOTTIE => QVariant::from(&row.media.as_ref().is_some_and(|m| m.lottie)),
+            ROLE_EDITED => QVariant::from(&group.items.iter().any(|m| m.edited)),
             ROLE_WAVEFORM => {
                 let waveform = row.media.as_ref().map(|m| m.waveform.iter().map(u8::to_string).collect::<Vec<_>>().join(","));
                 QVariant::from(&QString::from(&waveform.unwrap_or_default()))
@@ -1112,6 +1161,7 @@ impl qobject::MessageModel {
         roles.insert(ROLE_FORWARD, QByteArray::from("forwardFrom"));
         roles.insert(ROLE_WAVEFORM, QByteArray::from("waveform"));
         roles.insert(ROLE_LOTTIE, QByteArray::from("lottie"));
+        roles.insert(ROLE_EDITED, QByteArray::from("edited"));
         roles.insert(ROLE_DATE, QByteArray::from("date"));
         roles.insert(ROLE_OUTGOING, QByteArray::from("isOutgoing"));
         roles.insert(ROLE_SENDER_ID, QByteArray::from("senderId"));
