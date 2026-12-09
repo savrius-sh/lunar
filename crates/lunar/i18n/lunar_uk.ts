@@ -80,6 +80,7 @@
     </message>
     <message>
         <location filename="../qml/App.qml" line="109"/>
+        <location filename="../qml/App.qml" line="138"/>
         <source>Enter a name</source>
         <translation>Введіть ім’я</translation>
     </message>
@@ -121,27 +122,82 @@
         <translation>Двоетапну перевірку вимкнено</translation>
     </message>
     <message>
-        <location filename="../qml/App.qml" line="126"/>
+        <location filename="../qml/App.qml" line="129"/>
+        <source>You don&apos;t have the rights for this</source>
+        <translation>Недостатньо прав для цього</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="130"/>
+        <source>You can&apos;t give rights you don&apos;t have</source>
+        <translation>Не можна надати права, яких немає у вас самих</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="131"/>
+        <source>Some people&apos;s privacy settings don&apos;t let you add them; send them the invite link instead</source>
+        <translation>Налаштування приватності деяких людей не дозволяють їх додати; надішліть їм запрошувальне посилання</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="132"/>
+        <source>Only mutual contacts can be added</source>
+        <translation>Додати можна лише взаємні контакти</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="133"/>
+        <source>Already a member</source>
+        <translation>Вже учасник</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="134"/>
+        <source>The group is full</source>
+        <translation>Група заповнена</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="135"/>
+        <source>Too many administrators</source>
+        <translation>Забагато адміністраторів</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="136"/>
+        <source>This person is in too many groups and channels</source>
+        <translation>Ця людина вже в забагатьох групах і каналах</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="137"/>
+        <source>You have too many public groups and channels</source>
+        <translation>У вас забагато публічних груп і каналів</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="139"/>
+        <source>The description is too long</source>
+        <translation>Опис задовгий</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="141"/>
+        <source>This title cannot be used</source>
+        <translation>Таке звання не підходить</translation>
+    </message>
+    <message>
+        <location filename="../qml/App.qml" line="143"/>
         <source>Could not change the password, try again</source>
         <translation>Не вдалося змінити пароль, спробуйте ще раз</translation>
     </message>
     <message>
-        <location filename="../qml/App.qml" line="191"/>
+        <location filename="../qml/App.qml" line="208"/>
         <source>Saved Messages</source>
         <translation>Збережене</translation>
     </message>
     <message>
-        <location filename="../qml/App.qml" line="210"/>
+        <location filename="../qml/App.qml" line="227"/>
         <source>New message</source>
         <translation>Нове повідомлення</translation>
     </message>
     <message>
-        <location filename="../qml/App.qml" line="212"/>
+        <location filename="../qml/App.qml" line="229"/>
         <source>Reply</source>
         <translation>Відповісти</translation>
     </message>
     <message>
-        <location filename="../qml/App.qml" line="256"/>
+        <location filename="../qml/App.qml" line="273"/>
         <source>Select a chat on the left</source>
         <translation>Обери чат зліва</translation>
     </message>
@@ -192,57 +248,57 @@
 <context>
     <name>ChatInfoSection</name>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="49"/>
+        <location filename="../qml/ChatInfoSection.qml" line="62"/>
         <source>online</source>
         <translation>у мережі</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="55"/>
+        <location filename="../qml/ChatInfoSection.qml" line="68"/>
         <source>last seen today at %1</source>
         <translation>був(-ла) сьогодні о %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="58"/>
+        <location filename="../qml/ChatInfoSection.qml" line="71"/>
         <source>last seen yesterday at %1</source>
         <translation>був(-ла) вчора о %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="59"/>
+        <location filename="../qml/ChatInfoSection.qml" line="72"/>
         <source>last seen %1</source>
         <translation>був(-ла) %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="62"/>
+        <location filename="../qml/ChatInfoSection.qml" line="75"/>
         <source>last seen recently</source>
         <translation>був(-ла) нещодавно</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="64"/>
+        <location filename="../qml/ChatInfoSection.qml" line="77"/>
         <source>last seen within a week</source>
         <translation>був(-ла) цього тижня</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="66"/>
+        <location filename="../qml/ChatInfoSection.qml" line="79"/>
         <source>last seen within a month</source>
         <translation>був(-ла) цього місяця</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="68"/>
+        <location filename="../qml/ChatInfoSection.qml" line="81"/>
         <source>last seen a long time ago</source>
         <translation>був(-ла) давно</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="73"/>
+        <location filename="../qml/ChatInfoSection.qml" line="86"/>
         <source>bot</source>
         <translation>бот</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="74"/>
+        <location filename="../qml/ChatInfoSection.qml" line="87"/>
         <source>deleted account</source>
         <translation>видалений акаунт</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatInfoSection.qml" line="75"/>
+        <location filename="../qml/ChatInfoSection.qml" line="88"/>
         <source>%n member(s)</source>
         <translation>
             <numerusform>%n учасник</numerusform>
@@ -251,7 +307,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatInfoSection.qml" line="76"/>
+        <location filename="../qml/ChatInfoSection.qml" line="89"/>
         <source>%n subscriber(s)</source>
         <translation>
             <numerusform>%n підписник</numerusform>
@@ -260,57 +316,62 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="229"/>
+        <location filename="../qml/ChatInfoSection.qml" line="261"/>
         <source>Send message</source>
         <translation>Написати</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="229"/>
+        <location filename="../qml/ChatInfoSection.qml" line="261"/>
         <source>Open chat</source>
         <translation>Відкрити чат</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="280"/>
+        <location filename="../qml/ChatInfoSection.qml" line="312"/>
         <source>Secret chat</source>
         <translation>Секретний чат</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="324"/>
+        <location filename="../qml/ChatInfoSection.qml" line="354"/>
+        <source>Manage</source>
+        <translation>Керування</translation>
+    </message>
+    <message>
+        <location filename="../qml/ChatInfoSection.qml" line="398"/>
         <source>Mobile</source>
         <translation>Мобільний</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="330"/>
+        <location filename="../qml/ChatInfoSection.qml" line="404"/>
         <source>Username</source>
         <translation>Ім&apos;я користувача</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="336"/>
+        <location filename="../qml/ChatInfoSection.qml" line="410"/>
         <source>Bio</source>
         <translation>Про себе</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="336"/>
+        <location filename="../qml/ChatInfoSection.qml" line="410"/>
         <source>Description</source>
         <translation>Опис</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="342"/>
+        <location filename="../qml/ChatInfoSection.qml" line="416"/>
         <source>Link</source>
         <translation>Посилання</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="342"/>
+        <location filename="../qml/ChatInfoSection.qml" line="416"/>
         <source>Invite link</source>
         <translation>Запрошувальне посилання</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="347"/>
+        <location filename="../qml/ChatInfoSection.qml" line="421"/>
         <source>Birthday</source>
         <translation>День народження</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatInfoSection.qml" line="351"/>
+        <location filename="../qml/ChatInfoSection.qml" line="425"/>
         <source>%n group(s) in common</source>
         <translation>
             <numerusform>%n спільна група</numerusform>
@@ -319,27 +380,27 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="381"/>
+        <location filename="../qml/ChatInfoSection.qml" line="455"/>
         <source>Remove from contacts</source>
         <translation>Видалити з контактів</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="381"/>
+        <location filename="../qml/ChatInfoSection.qml" line="455"/>
         <source>Add to contacts</source>
         <translation>Додати до контактів</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="396"/>
+        <location filename="../qml/ChatInfoSection.qml" line="470"/>
         <source>Members</source>
         <translation>Учасники</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="451"/>
+        <location filename="../qml/ChatInfoSection.qml" line="525"/>
         <source>owner</source>
         <translation>власник</translation>
     </message>
     <message>
-        <location filename="../qml/ChatInfoSection.qml" line="452"/>
+        <location filename="../qml/ChatInfoSection.qml" line="526"/>
         <source>admin</source>
         <translation>адміністратор</translation>
     </message>
@@ -472,7 +533,7 @@
         <location filename="../qml/ChatPage.qml" line="641"/>
         <location filename="../qml/ChatPage.qml" line="1158"/>
         <location filename="../qml/ChatPage.qml" line="2212"/>
-        <location filename="../qml/ChatPage.qml" line="3529"/>
+        <location filename="../qml/ChatPage.qml" line="3552"/>
         <source>Loading…</source>
         <translation>Завантаження…</translation>
     </message>
@@ -1056,27 +1117,27 @@
         <translation>Відкрити</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="3529"/>
+        <location filename="../qml/ChatPage.qml" line="3552"/>
         <source>No saved GIFs</source>
         <translation>Немає збережених GIF</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="3529"/>
+        <location filename="../qml/ChatPage.qml" line="3552"/>
         <source>No recent stickers</source>
         <translation>Немає недавніх стікерів</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="3550"/>
+        <location filename="../qml/ChatPage.qml" line="3573"/>
         <source>Emoji</source>
         <translation>Емодзі</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="3550"/>
+        <location filename="../qml/ChatPage.qml" line="3573"/>
         <source>Recent stickers</source>
         <translation>Недавні стікери</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="3551"/>
+        <location filename="../qml/ChatPage.qml" line="3574"/>
         <source>GIFs</source>
         <translation>GIF</translation>
     </message>
@@ -1348,7 +1409,7 @@
 <context>
     <name>Main</name>
     <message numerus="yes">
-        <location filename="../qml/Main.qml" line="54"/>
+        <location filename="../qml/Main.qml" line="60"/>
         <source>Lunar: %n unread message(s)</source>
         <translation>
             <numerusform>Lunar: %n непрочитане повідомлення</numerusform>
@@ -1357,19 +1418,559 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="68"/>
+        <location filename="../qml/Main.qml" line="74"/>
         <source>Hide Lunar</source>
         <translation>Сховати Lunar</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="68"/>
+        <location filename="../qml/Main.qml" line="74"/>
         <source>Open Lunar</source>
         <translation>Відкрити Lunar</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="73"/>
+        <location filename="../qml/Main.qml" line="79"/>
         <source>Quit</source>
         <translation>Вийти</translation>
+    </message>
+</context>
+<context>
+    <name>ManageChat</name>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="55"/>
+        <source>Manage channel</source>
+        <translation>Керування каналом</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="55"/>
+        <source>Manage group</source>
+        <translation>Керування групою</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="56"/>
+        <location filename="../qml/ManageChat.qml" line="581"/>
+        <source>Permissions</source>
+        <translation>Дозволи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="57"/>
+        <source>Admin rights</source>
+        <translation>Права адміністратора</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="58"/>
+        <source>Restrictions</source>
+        <translation>Обмеження</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="59"/>
+        <location filename="../qml/ManageChat.qml" line="104"/>
+        <location filename="../qml/ManageChat.qml" line="807"/>
+        <source>Add subscribers</source>
+        <translation>Додати підписників</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="59"/>
+        <location filename="../qml/ManageChat.qml" line="86"/>
+        <location filename="../qml/ManageChat.qml" line="104"/>
+        <location filename="../qml/ManageChat.qml" line="807"/>
+        <source>Add members</source>
+        <translation>Додати учасників</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="62"/>
+        <location filename="../qml/ManageChat.qml" line="586"/>
+        <source>Administrators</source>
+        <translation>Адміністратори</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="63"/>
+        <location filename="../qml/ManageChat.qml" line="695"/>
+        <source>Exceptions</source>
+        <translation>Винятки</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="64"/>
+        <location filename="../qml/ManageChat.qml" line="599"/>
+        <source>Removed users</source>
+        <translation>Видалені користувачі</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="65"/>
+        <location filename="../qml/ManageChat.qml" line="592"/>
+        <source>Subscribers</source>
+        <translation>Підписники</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="65"/>
+        <location filename="../qml/ManageChat.qml" line="592"/>
+        <source>Members</source>
+        <translation>Учасники</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="76"/>
+        <source>Send messages</source>
+        <translation>Надсилати повідомлення</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="77"/>
+        <source>Send photos</source>
+        <translation>Надсилати фото</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="78"/>
+        <source>Send videos</source>
+        <translation>Надсилати відео</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="79"/>
+        <source>Send files</source>
+        <translation>Надсилати файли</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="80"/>
+        <source>Send music</source>
+        <translation>Надсилати музику</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="81"/>
+        <source>Send voice messages</source>
+        <translation>Надсилати голосові повідомлення</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="82"/>
+        <source>Send video messages</source>
+        <translation>Надсилати відеоповідомлення</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="83"/>
+        <source>Send stickers and GIFs</source>
+        <translation>Надсилати стікери й GIF</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="84"/>
+        <source>Send polls</source>
+        <translation>Надсилати опитування</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="85"/>
+        <source>Embed links</source>
+        <translation>Попередній перегляд посилань</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="87"/>
+        <location filename="../qml/ManageChat.qml" line="105"/>
+        <source>Pin messages</source>
+        <translation>Закріплювати повідомлення</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="88"/>
+        <location filename="../qml/ManageChat.qml" line="99"/>
+        <source>Change group info</source>
+        <translation>Змінювати інформацію групи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="99"/>
+        <source>Change channel info</source>
+        <translation>Змінювати інформацію каналу</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="100"/>
+        <source>Post messages</source>
+        <translation>Публікувати дописи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="101"/>
+        <source>Edit messages of others</source>
+        <translation>Редагувати чужі дописи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="102"/>
+        <source>Delete messages of others</source>
+        <translation>Видаляти чужі дописи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="102"/>
+        <source>Delete messages</source>
+        <translation>Видаляти повідомлення</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="103"/>
+        <source>Ban users</source>
+        <translation>Блокувати користувачів</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="106"/>
+        <source>Post stories</source>
+        <translation>Публікувати історії</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="107"/>
+        <source>Edit stories of others</source>
+        <translation>Редагувати чужі історії</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="108"/>
+        <source>Delete stories of others</source>
+        <translation>Видаляти чужі історії</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="109"/>
+        <source>Manage live streams</source>
+        <translation>Керувати трансляціями</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="109"/>
+        <source>Manage video chats</source>
+        <translation>Керувати відеочатами</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="110"/>
+        <source>Remain anonymous</source>
+        <translation>Залишатися анонімним</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="111"/>
+        <source>Add new admins</source>
+        <translation>Призначати адміністраторів</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="118"/>
+        <source>Off</source>
+        <translation>Вимк.</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="120"/>
+        <source>%1 s</source>
+        <translation>%1 с</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="122"/>
+        <source>%1 min</source>
+        <translation>%1 хв</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="123"/>
+        <source>%1 h</source>
+        <translation>%1 год</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="157"/>
+        <source>Choose a channel photo</source>
+        <translation>Оберіть фото каналу</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="157"/>
+        <source>Choose a group photo</source>
+        <translation>Оберіть фото групи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="158"/>
+        <source>Images (*.jpg *.jpeg *.png *.webp)</source>
+        <translation>Зображення (*.jpg *.jpeg *.png *.webp)</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="185"/>
+        <source>Cancel</source>
+        <translation>Скасувати</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="455"/>
+        <source>Channel name</source>
+        <translation>Назва каналу</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="455"/>
+        <source>Group name</source>
+        <translation>Назва групи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="463"/>
+        <source>Description</source>
+        <translation>Опис</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="471"/>
+        <source>Public link: t.me/…; empty for a private one</source>
+        <translation>Публічне посилання: t.me/…; порожнє для приватного</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="472"/>
+        <source>username</source>
+        <translation>назва</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="486"/>
+        <source>Set photo</source>
+        <translation>Змінити фото</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="494"/>
+        <source>Remove photo</source>
+        <translation>Видалити фото</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="502"/>
+        <location filename="../qml/ManageChat.qml" line="686"/>
+        <location filename="../qml/ManageChat.qml" line="963"/>
+        <location filename="../qml/ManageChat.qml" line="1013"/>
+        <source>Save</source>
+        <translation>Зберегти</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="513"/>
+        <source>Sign messages</source>
+        <translation>Підписувати дописи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="514"/>
+        <source>Posts show who wrote them</source>
+        <translation>Дописи показують автора</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="523"/>
+        <source>Chat history for new members</source>
+        <translation>Історія чату для нових учасників</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="524"/>
+        <source>New members see earlier messages</source>
+        <translation>Нові учасники бачать попередні повідомлення</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="524"/>
+        <source>New members see only messages after they joined</source>
+        <translation>Нові учасники бачать лише повідомлення після приєднання</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="532"/>
+        <source>Slow mode</source>
+        <translation>Повільний режим</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="556"/>
+        <source>Slow mode: %1</source>
+        <translation>Повільний режим: %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="607"/>
+        <source>Invite link</source>
+        <translation>Запрошувальне посилання</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="621"/>
+        <source>No link yet</source>
+        <translation>Посилання ще немає</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="633"/>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="640"/>
+        <source>Reset link</source>
+        <translation>Скинути посилання</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="640"/>
+        <source>Create link</source>
+        <translation>Створити посилання</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="646"/>
+        <source>Reset the invite link?</source>
+        <translation>Скинути запрошувальне посилання?</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="647"/>
+        <source>The current link will stop working, and a new one replaces it.</source>
+        <translation>Поточне посилання перестане працювати, його замінить нове.</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="648"/>
+        <source>Reset</source>
+        <translation>Скинути</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="661"/>
+        <source>Delete channel</source>
+        <translation>Видалити канал</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="661"/>
+        <source>Delete group</source>
+        <translation>Видалити групу</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="662"/>
+        <source>Delete the channel?</source>
+        <translation>Видалити канал?</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="662"/>
+        <source>Delete the group?</source>
+        <translation>Видалити групу?</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="663"/>
+        <source>All subscribers lose the channel and its posts. This cannot be undone.</source>
+        <translation>Усі підписники втратять канал і його дописи. Це не можна скасувати.</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="664"/>
+        <source>All members lose the group and its messages. This cannot be undone.</source>
+        <translation>Усі учасники втратять групу та її повідомлення. Це не можна скасувати.</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="665"/>
+        <source>Delete</source>
+        <translation>Видалити</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="676"/>
+        <source>What members can do</source>
+        <translation>Що можуть учасники</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="744"/>
+        <source>Open profile</source>
+        <translation>Відкрити профіль</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="749"/>
+        <source>Edit admin rights</source>
+        <translation>Змінити права адміністратора</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="750"/>
+        <location filename="../qml/ManageChat.qml" line="975"/>
+        <source>Dismiss admin</source>
+        <translation>Зняти з адміністраторів</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="753"/>
+        <source>Promote to admin</source>
+        <translation>Призначити адміністратором</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="755"/>
+        <source>Edit restrictions</source>
+        <translation>Змінити обмеження</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="755"/>
+        <source>Restrict</source>
+        <translation>Обмежити</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="758"/>
+        <source>Remove restrictions</source>
+        <translation>Зняти обмеження</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="760"/>
+        <source>Unban</source>
+        <translation>Розблокувати</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="762"/>
+        <source>Remove from channel</source>
+        <translation>Видалити з каналу</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="762"/>
+        <source>Remove from group</source>
+        <translation>Видалити з групи</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="763"/>
+        <source>Remove %1?</source>
+        <translation>Видалити %1?</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="764"/>
+        <source>They can be added again later.</source>
+        <translation>Їх можна буде додати знову пізніше.</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="765"/>
+        <source>They will not be able to come back by an invite link until unbanned.</source>
+        <translation>Повернутися за запрошувальним посиланням не вийде, доки не розблокуєте.</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="766"/>
+        <source>Remove</source>
+        <translation>Видалити</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="776"/>
+        <source>Search</source>
+        <translation>Пошук</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="854"/>
+        <source>owner</source>
+        <translation>власник</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="855"/>
+        <location filename="../qml/ManageChat.qml" line="958"/>
+        <source>admin</source>
+        <translation>адміністратор</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="856"/>
+        <source>restricted</source>
+        <translation>обмежений</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="867"/>
+        <source>Nobody found</source>
+        <translation>Нікого не знайдено</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="867"/>
+        <source>Nobody here</source>
+        <translation>Тут нікого немає</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="932"/>
+        <source>What this admin can do</source>
+        <translation>Що може цей адміністратор</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="957"/>
+        <source>Custom title</source>
+        <translation>Звання</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="963"/>
+        <source>Promote</source>
+        <translation>Призначити</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="1003"/>
+        <source>What this member can do</source>
+        <translation>Що може цей учасник</translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="1115"/>
+        <source>No contacts</source>
+        <translation>Немає контактів</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../qml/ManageChat.qml" line="1122"/>
+        <source>Add %n</source>
+        <translation>
+            <numerusform>Додати %n</numerusform>
+            <numerusform>Додати %n</numerusform>
+            <numerusform>Додати %n</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../qml/ManageChat.qml" line="1122"/>
+        <source>Add</source>
+        <translation>Додати</translation>
     </message>
 </context>
 <context>

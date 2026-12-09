@@ -122,6 +122,23 @@ Item {
         case "CODE_EXPIRED": return qsTr("The code has expired, request a new one");
         case "EMAIL_INVALID": return qsTr("Invalid email address");
         case "PASSWORD_MISSING": return qsTr("Two-step verification is off");
+        case "CHAT_NOT_MODIFIED":
+        case "CHAT_ABOUT_NOT_MODIFIED":
+        case "CHAT_TITLE_NOT_MODIFIED": return "";
+        case "CHAT_ADMIN_REQUIRED":
+        case "CHAT_WRITE_FORBIDDEN": return qsTr("You don't have the rights for this");
+        case "RIGHT_FORBIDDEN": return qsTr("You can't give rights you don't have");
+        case "USER_PRIVACY_RESTRICTED": return qsTr("Some people's privacy settings don't let you add them; send them the invite link instead");
+        case "USER_NOT_MUTUAL_CONTACT": return qsTr("Only mutual contacts can be added");
+        case "USER_ALREADY_PARTICIPANT": return qsTr("Already a member");
+        case "USERS_TOO_MUCH": return qsTr("The group is full");
+        case "ADMINS_TOO_MUCH": return qsTr("Too many administrators");
+        case "USER_CHANNELS_TOO_MUCH": return qsTr("This person is in too many groups and channels");
+        case "CHANNELS_ADMIN_PUBLIC_TOO_MUCH": return qsTr("You have too many public groups and channels");
+        case "CHAT_TITLE_EMPTY": return qsTr("Enter a name");
+        case "CHAT_ABOUT_TOO_LONG": return qsTr("The description is too long");
+        case "ADMIN_RANK_INVALID":
+        case "ADMIN_RANK_EMOJI_NOT_ALLOWED": return qsTr("This title cannot be used");
         case "NEW_SALT_INVALID":
         case "NEW_SETTINGS_INVALID": return qsTr("Could not change the password, try again");
         default: return raw;

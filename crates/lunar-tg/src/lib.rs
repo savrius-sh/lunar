@@ -656,19 +656,37 @@ async fn user_info(user_id: i64, client_id: i32) -> Result<ChatInfo, types::Erro
 }
 
 fn member_row(member: &types::ChatMember, user: &types::User) -> MemberRow {
-    let (role, title) = match &member.status {
-        ChatMemberStatus::Creator(c) => ("owner", c.custom_title.clone()),
-        ChatMemberStatus::Administrator(a) => ("admin", a.custom_title.clone()),
-        _ => ("", String::new()),
-    };
-    MemberRow {
+    let mut row = MemberRow {
         user_id: user.id,
         name: user_name(user),
         avatar: user.profile_photo.as_ref().map(|p| Avatar::of(&p.small, &p.minithumbnail)).unwrap_or_default(),
         presence: Presence::of(&user.status),
-        role,
-        title,
+        role: "member",
+        title: String::new(),
+        can_be_edited: false,
+        rights: AdminRights::default(),
+        permissions: Permissions::default(),
+    };
+    match &member.status {
+        ChatMemberStatus::Creator(c) => {
+            row.role = "owner";
+            row.title = c.custom_title.clone();
+            row.rights = AdminRights::ALL;
+        }
+        ChatMemberStatus::Administrator(a) => {
+            row.role = "admin";
+            row.title = a.custom_title.clone();
+            row.can_be_edited = a.can_be_edited;
+            row.rights = AdminRights::of(&a.rights);
+        }
+        ChatMemberStatus::Restricted(r) => {
+            row.role = "restricted";
+            row.permissions = Permissions::of(&r.permissions);
+        }
+        ChatMemberStatus::Banned(_) => row.role = "banned",
+        ChatMemberStatus::Member(_) | ChatMemberStatus::Left => {}
     }
+    row
 }
 
 /// Users only (bots included); chats posting as members are left out.
@@ -685,6 +703,137 @@ async fn member_rows(members: &[types::ChatMember], client_id: i32) -> Vec<Membe
     rows
 }
 
+/// What the account may manage, from its own status in the chat; None for
+/// ordinary members.
+fn manage_of(status: &ChatMemberStatus) -> Option<Manage> {
+    match status {
+        ChatMemberStatus::Creator(_) => Some(Manage { is_owner: true, rights: AdminRights::ALL, ..Default::default() }),
+        ChatMemberStatus::Administrator(a) => Some(Manage { rights: AdminRights::of(&a.rights), ..Default::default() }),
+        _ => None,
+    }
+}
+
+/// One list of a group's or channel's members, matching `query` (by name).
+async fn chat_members(chat_id: i64, filter: MemberFilter, query: &str, client_id: i32) -> Result<Vec<MemberRow>, types::Error> {
+    let tdlib_rs::enums::Chat::Chat(chat) = functions::get_chat(chat_id, client_id).await?;
+    let members = match &chat.r#type {
+        ChatType::Supergroup(g) => {
+            use tdlib_rs::enums::SupergroupMembersFilter as F;
+            let query = query.to_string();
+            let filter = match filter {
+                MemberFilter::All if query.is_empty() => F::Recent,
+                MemberFilter::All => F::Search(types::SupergroupMembersFilterSearch { query }),
+                MemberFilter::Admins => F::Administrators,
+                MemberFilter::Restricted => F::Restricted(types::SupergroupMembersFilterRestricted { query }),
+                MemberFilter::Banned => F::Banned(types::SupergroupMembersFilterBanned { query }),
+            };
+            let tdlib_rs::enums::ChatMembers::ChatMembers(members) =
+                functions::get_supergroup_members(g.supergroup_id, Some(filter), 0, 200, client_id).await?;
+            members.members
+        }
+        ChatType::BasicGroup(g) => {
+            let tdlib_rs::enums::BasicGroupFullInfo::BasicGroupFullInfo(full) =
+                functions::get_basic_group_full_info(g.basic_group_id, client_id).await?;
+            full.members
+                .into_iter()
+                .filter(|m| match filter {
+                    MemberFilter::All => true,
+                    MemberFilter::Admins => matches!(m.status, ChatMemberStatus::Creator(_) | ChatMemberStatus::Administrator(_)),
+                    MemberFilter::Restricted | MemberFilter::Banned => false,
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let mut rows = member_rows(&members, client_id).await;
+    // Basic groups (and the admin list) are not searched by Telegram.
+    if !query.is_empty() {
+        let query = query.to_lowercase();
+        rows.retain(|m| m.name.to_lowercase().contains(&query));
+    }
+    Ok(rows)
+}
+
+/// Carries out one `ManageAction`.
+async fn manage_chat(chat_id: i64, action: ManageAction, client_id: i32) -> Result<(), types::Error> {
+    let user = |id: i64| MessageSender::User(types::MessageSenderUser { user_id: id });
+    let tdlib_rs::enums::Chat::Chat(chat) = functions::get_chat(chat_id, client_id).await?;
+    let supergroup_id = match &chat.r#type {
+        ChatType::Supergroup(g) => Some(g.supergroup_id),
+        _ => None,
+    };
+    let no_supergroup = || types::Error { code: 400, message: "CHAT_NOT_MODIFIED".into() };
+    let set_status = |id: i64, status: ChatMemberStatus| functions::set_chat_member_status(chat_id, user(id), status, client_id);
+    match action {
+        ManageAction::Title(title) => functions::set_chat_title(chat_id, title, client_id).await,
+        ManageAction::Description(text) => functions::set_chat_description(chat_id, text, client_id).await,
+        ManageAction::Photo(path) => {
+            let photo = tdlib_rs::enums::InputChatPhoto::Static(types::InputChatPhotoStatic {
+                photo: tdlib_rs::enums::InputFile::Local(types::InputFileLocal { path }),
+            });
+            functions::set_chat_photo(chat_id, Some(photo), client_id).await
+        }
+        ManageAction::DeletePhoto => functions::set_chat_photo(chat_id, None, client_id).await,
+        ManageAction::Username(name) => {
+            functions::set_supergroup_username(supergroup_id.ok_or_else(no_supergroup)?, name, client_id).await
+        }
+        ManageAction::Permissions(permissions) => {
+            let topics = chat.permissions.can_create_topics;
+            functions::set_chat_permissions(chat_id, permissions.to_td(topics), client_id).await
+        }
+        ManageAction::SlowMode(seconds) => functions::set_chat_slow_mode_delay(chat_id, seconds, client_id).await,
+        ManageAction::SignMessages(sign) => {
+            functions::toggle_supergroup_sign_messages(supergroup_id.ok_or_else(no_supergroup)?, sign, false, client_id).await
+        }
+        ManageAction::AllHistory(all) => {
+            functions::toggle_supergroup_is_all_history_available(supergroup_id.ok_or_else(no_supergroup)?, all, client_id).await
+        }
+        ManageAction::AddMembers(ids) => {
+            let mut failed = 0;
+            if supergroup_id.is_some() {
+                let tdlib_rs::enums::FailedToAddMembers::FailedToAddMembers(f) =
+                    functions::add_chat_members(chat_id, ids, client_id).await?;
+                failed += f.failed_to_add_members.len();
+            } else {
+                for id in ids {
+                    // Basic groups: new members see the last 100 messages.
+                    let tdlib_rs::enums::FailedToAddMembers::FailedToAddMembers(f) =
+                        functions::add_chat_member(chat_id, id, 100, client_id).await?;
+                    failed += f.failed_to_add_members.len();
+                }
+            }
+            // Their privacy settings keep them out: they can be sent a link instead.
+            if failed > 0 {
+                return Err(types::Error { code: 403, message: "USER_PRIVACY_RESTRICTED".into() });
+            }
+            Ok(())
+        }
+        ManageAction::Promote { user_id, rights, title } => {
+            let status = ChatMemberStatus::Administrator(types::ChatMemberStatusAdministrator {
+                custom_title: title,
+                can_be_edited: true,
+                rights: rights.to_td(),
+            });
+            set_status(user_id, status).await
+        }
+        ManageAction::Demote(id) | ManageAction::Unrestrict(id) => {
+            set_status(id, ChatMemberStatus::Member(types::ChatMemberStatusMember { member_until_date: 0 })).await
+        }
+        ManageAction::Restrict { user_id, permissions } => {
+            let status = ChatMemberStatus::Restricted(types::ChatMemberStatusRestricted {
+                is_member: true,
+                restricted_until_date: 0,
+                permissions: permissions.to_td(chat.permissions.can_create_topics),
+            });
+            set_status(user_id, status).await
+        }
+        ManageAction::Remove(id) => functions::ban_chat_member(chat_id, user(id), 0, false, client_id).await,
+        ManageAction::Unban(id) => set_status(id, ChatMemberStatus::Left).await,
+        ManageAction::ResetLink => functions::replace_primary_chat_invite_link(chat_id, client_id).await.map(|_| ()),
+        ManageAction::Delete => functions::delete_chat(chat_id, client_id).await,
+    }
+}
+
 /// A chat's profile; a user's when `user_id` is set (or the chat is private).
 async fn chat_info(chat_id: i64, user_id: i64, client_id: i32) -> Result<ChatInfo, types::Error> {
     if user_id != 0 {
@@ -697,8 +846,19 @@ async fn chat_info(chat_id: i64, user_id: i64, client_id: i32) -> Result<ChatInf
         ChatType::Private(p) => return user_info(p.user_id, client_id).await,
         ChatType::Secret(p) => return user_info(p.user_id, client_id).await,
         ChatType::BasicGroup(g) => {
+            let tdlib_rs::enums::BasicGroup::BasicGroup(group) = functions::get_basic_group(g.basic_group_id, client_id).await?;
             let tdlib_rs::enums::BasicGroupFullInfo::BasicGroupFullInfo(full) =
                 functions::get_basic_group_full_info(g.basic_group_id, client_id).await?;
+            info.manage = manage_of(&group.status).map(|mut manage| {
+                manage.is_basic = true;
+                manage.permissions = Permissions::of(&chat.permissions);
+                manage.admin_count = full
+                    .members
+                    .iter()
+                    .filter(|m| matches!(m.status, ChatMemberStatus::Creator(_) | ChatMemberStatus::Administrator(_)))
+                    .count() as i32;
+                manage
+            });
             info.kind = "group";
             info.member_count = full.members.len() as i32;
             info.about = full.description;
@@ -711,6 +871,16 @@ async fn chat_info(chat_id: i64, user_id: i64, client_id: i32) -> Result<ChatInf
             let tdlib_rs::enums::SupergroupFullInfo::SupergroupFullInfo(full) =
                 functions::get_supergroup_full_info(g.supergroup_id, client_id).await?;
             info.kind = if group.is_channel { "channel" } else { "group" };
+            info.manage = manage_of(&group.status).map(|mut manage| {
+                manage.permissions = Permissions::of(&chat.permissions);
+                manage.slow_mode = full.slow_mode_delay;
+                manage.sign_messages = group.sign_messages;
+                manage.all_history = full.is_all_history_available;
+                manage.admin_count = full.administrator_count;
+                manage.restricted_count = full.restricted_count;
+                manage.banned_count = full.banned_count;
+                manage
+            });
             info.member_count = full.member_count.max(group.member_count);
             info.username = first_username(&group.usernames);
             info.about = full.description;
@@ -786,6 +956,155 @@ impl Presence {
     }
 }
 
+/// What members of a group may do: the group's defaults, or one restricted
+/// member's. Named by `PERMISSION_KEYS`, in that order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Permissions(pub [bool; 13]);
+
+/// Names of `Permissions`, for the UI.
+pub const PERMISSION_KEYS: [&str; 13] = [
+    "messages", "photos", "videos", "files", "music", "voice", "videoNotes", "stickers", "polls", "links",
+    "invite", "pin", "changeInfo",
+];
+
+impl Permissions {
+    fn of(p: &types::ChatPermissions) -> Self {
+        Permissions([
+            p.can_send_basic_messages, p.can_send_photos, p.can_send_videos, p.can_send_documents, p.can_send_audios,
+            p.can_send_voice_notes, p.can_send_video_notes, p.can_send_other_messages, p.can_send_polls,
+            p.can_add_link_previews, p.can_invite_users, p.can_pin_messages, p.can_change_info,
+        ])
+    }
+
+    fn to_td(self, topics: bool) -> types::ChatPermissions {
+        let [messages, photos, videos, files, music, voice, video_notes, stickers, polls, links, invite, pin, change_info] = self.0;
+        types::ChatPermissions {
+            can_send_basic_messages: messages,
+            can_send_audios: music,
+            can_send_documents: files,
+            can_send_photos: photos,
+            can_send_videos: videos,
+            can_send_video_notes: video_notes,
+            can_send_voice_notes: voice,
+            can_send_polls: polls,
+            can_send_other_messages: stickers,
+            can_add_link_previews: links,
+            can_change_info: change_info,
+            can_invite_users: invite,
+            can_pin_messages: pin,
+            can_create_topics: topics,
+        }
+    }
+}
+
+/// What an administrator may do. Named by `ADMIN_RIGHT_KEYS`, in that order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AdminRights(pub [bool; 13]);
+
+/// Names of `AdminRights`, for the UI. Channels use "post" and "edit", groups
+/// "restrict", "pin" and "anonymous".
+pub const ADMIN_RIGHT_KEYS: [&str; 13] = [
+    "changeInfo", "post", "edit", "delete", "restrict", "invite", "pin", "videoChats", "postStories",
+    "editStories", "deleteStories", "promote", "anonymous",
+];
+
+impl AdminRights {
+    const ALL: AdminRights = AdminRights([true; 13]);
+
+    fn of(r: &types::ChatAdministratorRights) -> Self {
+        AdminRights([
+            r.can_change_info, r.can_post_messages, r.can_edit_messages, r.can_delete_messages, r.can_restrict_members,
+            r.can_invite_users, r.can_pin_messages, r.can_manage_video_chats, r.can_post_stories, r.can_edit_stories,
+            r.can_delete_stories, r.can_promote_members, r.is_anonymous,
+        ])
+    }
+
+    fn to_td(self) -> types::ChatAdministratorRights {
+        let [change_info, post, edit, delete, restrict, invite, pin, video_chats, post_stories, edit_stories, delete_stories, promote, anonymous] =
+            self.0;
+        types::ChatAdministratorRights {
+            can_manage_chat: true,
+            can_change_info: change_info,
+            can_post_messages: post,
+            can_edit_messages: edit,
+            can_delete_messages: delete,
+            can_invite_users: invite,
+            can_restrict_members: restrict,
+            can_pin_messages: pin,
+            can_manage_topics: pin,
+            can_promote_members: promote,
+            can_manage_video_chats: video_chats,
+            can_post_stories: post_stories,
+            can_edit_stories: edit_stories,
+            can_delete_stories: delete_stories,
+            can_manage_direct_messages: post,
+            is_anonymous: anonymous,
+        }
+    }
+
+    pub fn get(self, key: &str) -> bool {
+        ADMIN_RIGHT_KEYS.iter().position(|k| *k == key).is_some_and(|i| self.0[i])
+    }
+}
+
+/// What the account may change in a group or channel it owns or administers.
+#[derive(Clone, Debug, Default)]
+pub struct Manage {
+    pub is_owner: bool,
+    /// The account's own rights (all of them for the owner).
+    pub rights: AdminRights,
+    /// A basic group: no removed list, slow mode or public link.
+    pub is_basic: bool,
+    /// Groups: what members may do unless restricted.
+    pub permissions: Permissions,
+    /// Seconds between one member's messages; 0: off. Supergroups.
+    pub slow_mode: i32,
+    /// Channels: posts show their author.
+    pub sign_messages: bool,
+    /// Supergroups: new members see earlier messages.
+    pub all_history: bool,
+    pub admin_count: i32,
+    pub restricted_count: i32,
+    pub banned_count: i32,
+}
+
+/// Lists of a group's or channel's members, for `Command::LoadMembers`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemberFilter {
+    All,
+    Admins,
+    Restricted,
+    Banned,
+}
+
+/// One change to a group or channel; see `Command::Manage`.
+#[derive(Clone, Debug)]
+pub enum ManageAction {
+    Title(String),
+    Description(String),
+    /// A local picture becomes the chat photo.
+    Photo(String),
+    DeletePhoto,
+    /// The public link (supergroups and channels); "" makes it private.
+    Username(String),
+    Permissions(Permissions),
+    SlowMode(i32),
+    SignMessages(bool),
+    AllHistory(bool),
+    AddMembers(Vec<i64>),
+    Promote { user_id: i64, rights: AdminRights, title: String },
+    Demote(i64),
+    Restrict { user_id: i64, permissions: Permissions },
+    Unrestrict(i64),
+    /// Out of the group, and kept out until unbanned.
+    Remove(i64),
+    Unban(i64),
+    /// A new primary invite link; the old one stops working.
+    ResetLink,
+    /// The whole group or channel, for everyone (owner only).
+    Delete,
+}
+
 /// Details of a user, group or channel for its profile window.
 #[derive(Clone, Debug, Default)]
 pub struct ChatInfo {
@@ -815,6 +1134,8 @@ pub struct ChatInfo {
     pub common_groups: i32,
     /// Groups: the first members (admins first); empty for channels.
     pub members: Vec<MemberRow>,
+    /// Set when the account owns or administers the group or channel.
+    pub manage: Option<Manage>,
 }
 
 /// Kinds of downloaded files, as the storage page groups them.
@@ -1008,10 +1329,16 @@ pub struct MemberRow {
     pub name: String,
     pub avatar: Avatar,
     pub presence: Presence,
-    /// "owner", "admin" or "".
+    /// "owner", "admin", "member", "restricted" or "banned".
     pub role: &'static str,
     /// An admin's custom title, if any.
     pub title: String,
+    /// Admins: whether the account may change their rights.
+    pub can_be_edited: bool,
+    /// Admins: what they may do.
+    pub rights: AdminRights,
+    /// Restricted members: what they may still do.
+    pub permissions: Permissions,
 }
 
 #[derive(Clone, Debug)]
@@ -1192,6 +1519,12 @@ pub enum Event {
     /// One per `PRIVACY_SETTINGS` entry.
     Privacy(Vec<PrivacyRow>),
     ChatInfo(ChatInfo),
+    /// After `Command::LoadMembers`.
+    Members { chat_id: i64, filter: MemberFilter, members: Vec<MemberRow> },
+    /// A `Command::Manage` failed: a TDLib error code (CHAT_ADMIN_REQUIRED...).
+    ManageError(String),
+    /// The group or channel was deleted (`ManageAction::Delete`).
+    ChatDeleted(i64),
     Search(SearchResults),
     /// A link Lunar cannot show itself: for the system browser.
     OpenExternally(String),
@@ -1283,6 +1616,11 @@ pub enum Command {
     Search(String),
     /// A chat's profile, or a user's when `user_id` is not 0; answered by `Event::ChatInfo`.
     LoadChatInfo { chat_id: i64, user_id: i64 },
+    /// One list of a group's or channel's members; answered by `Event::Members`.
+    LoadMembers { chat_id: i64, filter: MemberFilter, query: String },
+    /// Changes a group or channel the account administers; answered by
+    /// `Event::ChatInfo` (reloaded), `Event::ChatDeleted` or `Event::ManageError`.
+    Manage { chat_id: i64, action: ManageAction },
     /// Changes what differs from the current profile; answered by `Event::Profile`
     /// or `Event::ProfileError`.
     SaveProfile { first_name: String, last_name: String, bio: String, username: String },
@@ -3606,6 +3944,22 @@ async fn run_command(
         }
         Command::LoadChatInfo { chat_id, user_id } => {
             emit(Event::ChatInfo(chat_info(chat_id, user_id, client_id).await?));
+            Ok(())
+        }
+        Command::LoadMembers { chat_id, filter, query } => {
+            match chat_members(chat_id, filter, &query, client_id).await {
+                Ok(members) => emit(Event::Members { chat_id, filter, members }),
+                Err(e) => emit(Event::ManageError(e.message)),
+            }
+            Ok(())
+        }
+        Command::Manage { chat_id, action } => {
+            let delete = matches!(action, ManageAction::Delete);
+            match manage_chat(chat_id, action, client_id).await {
+                Ok(()) if delete => emit(Event::ChatDeleted(chat_id)),
+                Ok(()) => emit(Event::ChatInfo(chat_info(chat_id, 0, client_id).await?)),
+                Err(e) => emit(Event::ManageError(e.message)),
+            }
             Ok(())
         }
         Command::LoadBlocked => {

@@ -28,6 +28,7 @@ fn main() {
         "qml/CallsSection.qml",
         "qml/SettingsSection.qml",
         "qml/ChatInfoSection.qml",
+        "qml/ManageChat.qml",
         "qml/ToggleRow.qml",
         "qml/LiveAvatar.qml",
         "qml/Icon.qml",

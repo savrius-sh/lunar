@@ -5,7 +5,9 @@ import QtQuick.Layouts
 // The profile of a user, bot, group or channel: picture, name, status or member
 // count, then what is known (phone, username, bio or description, link,
 // birthday), and for groups the members. A member opens their own profile on top;
-// SectionPage's back arrow returns (`depth`, `pageTitle`, `back()`).
+// SectionPage's back arrow returns (`depth`, `pageTitle`, `back()`). Groups and
+// channels the account administers get "Manage", whose pages (ManageChat) stack
+// the same way.
 //
 //     ChatInfoSection { client: tg; theme: app; chatId: id; userId: 0; openChatId: id }
 Item {
@@ -20,25 +22,36 @@ Item {
     property real openChatId: 0
 
     signal chatRequested(real chatId, string title, string avatarPath, string avatarMini)
+    // The chat is gone (deleted from "Manage"): close the window.
+    signal closeRequested()
 
-    // Profiles opened one over another: [{chatId, userId}].
+    // Profiles and manage pages opened one over another: [{chatId, userId, page,
+    // arg}], page "" for a profile.
     property var history: []
     readonly property int depth: history.length
+    readonly property var topEntry: history.length > 0 ? history[history.length - 1] : ({ page: "" })
     readonly property var info: client.chatInfo !== "" ? JSON.parse(client.chatInfo) : null
-    readonly property string pageTitle: info ? info.title : ""
+    readonly property string pageTitle: topEntry.page !== "" ? manageLoader.title : info ? info.title : ""
 
     function show(chatId, userId) {
-        history = history.concat([{ chatId: chatId, userId: userId }]);
+        history = history.concat([{ chatId: chatId, userId: userId, page: "", arg: null }]);
         client.loadChatInfo(chatId, userId);
         flick.contentY = 0;
+    }
+    // A manage page of the chat shown now; `chatInfo` stays.
+    function openPage(page, arg) {
+        history = history.concat([{ chatId: topEntry.chatId, userId: 0, page: page, arg: arg }]);
     }
     function back() {
         if (history.length <= 1)
             return false;
+        const left = history[history.length - 1];
         history = history.slice(0, -1);
-        const top = history[history.length - 1];
-        client.loadChatInfo(top.chatId, top.userId);
-        flick.contentY = 0;
+        // Leaving a profile: the page below shows another chat or user.
+        if (left.page === "") {
+            client.loadChatInfo(topEntry.chatId, topEntry.userId);
+            flick.contentY = 0;
+        }
         return true;
     }
 
@@ -151,15 +164,34 @@ Item {
 
     BusyIndicator {
         anchors.centerIn: parent
-        visible: sectionView.info === null
+        visible: sectionView.info === null && sectionView.topEntry.page === ""
         running: visible
+    }
+
+    Loader {
+        id: manageLoader
+
+        readonly property string title: item ? item.title : ""
+
+        anchors.fill: parent
+        active: sectionView.topEntry.page !== ""
+        sourceComponent: ManageChat {
+            client: sectionView.client
+            theme: sectionView.theme
+            info: sectionView.info
+            entry: sectionView.topEntry
+            onOpenPage: (page, arg) => sectionView.openPage(page, arg)
+            onBack: sectionView.back()
+            onProfileRequested: userId => sectionView.show(0, userId)
+            onCloseRequested: sectionView.closeRequested()
+        }
     }
 
     Flickable {
         id: flick
 
         anchors.fill: parent
-        visible: sectionView.info !== null
+        visible: sectionView.info !== null && sectionView.topEntry.page === ""
         contentHeight: column.implicitHeight + 16
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -307,6 +339,48 @@ Item {
                 background: Rectangle {
                     radius: 14
                     color: secretButton.hovered ? sectionView.theme.surfaceHover : sectionView.theme.surface
+                }
+            }
+
+            // Groups and channels the account owns or administers.
+            AbstractButton {
+                id: manageButton
+
+                Layout.preferredWidth: Math.max(112, manageLabel.implicitWidth + 32)
+                Layout.preferredHeight: 64
+                visible: sectionView.info !== null && !sectionView.info.userId && sectionView.info.manage !== null
+                         && sectionView.info.manage !== undefined
+                hoverEnabled: true
+                text: qsTr("Manage")
+                Accessible.name: text
+                onClicked: sectionView.openPage("manage", null)
+
+                contentItem: Item {
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        Icon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 22
+                            height: 22
+                            name: "settings"
+                            color: sectionView.theme.accent
+                        }
+                        Text {
+                            id: manageLabel
+
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            color: sectionView.theme.accent
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            text: manageButton.text
+                        }
+                    }
+                }
+                background: Rectangle {
+                    radius: 14
+                    color: manageButton.hovered ? sectionView.theme.surfaceHover : sectionView.theme.surface
                 }
             }
             }

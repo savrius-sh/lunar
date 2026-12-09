@@ -68,6 +68,9 @@ pub mod qobject {
         #[qproperty(QString, search_results, cxx_name = "searchResults")]
         /// JSON from `loadChatInfo()`: see `chat_info_json`.
         #[qproperty(QString, chat_info, cxx_name = "chatInfo")]
+        /// JSON from `loadMembers()`: {chatId, filter, members: [...]} (members
+        /// as in `chatInfo`); "" while loading.
+        #[qproperty(QString, chat_members, cxx_name = "chatMembers")]
         /// Unread messages outside muted chats, for the tray.
         #[qproperty(i32, unread_count, cxx_name = "unreadCount")]
         /// Which list the model shows: 0 all chats, -1 the archive, else a folder id.
@@ -250,6 +253,21 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "loadChatInfo"]
         fn load_chat_info(self: Pin<&mut TgClient>, chat_id: f64, user_id: f64);
+        /// One list of a group's or channel's members: "all", "admins",
+        /// "restricted" or "banned", matching `query`; fills `chatMembers`.
+        #[qinvokable]
+        #[cxx_name = "loadMembers"]
+        fn load_members(self: Pin<&mut TgClient>, chat_id: f64, filter: &QString, query: &QString);
+        /// Changes a group or channel the account administers (see `manage_action`
+        /// for `action` and `value`); `chatInfo` reloads, or `manageFailed` says
+        /// why not, or `chatDeleted` follows "delete".
+        #[qinvokable]
+        #[cxx_name = "manageChat"]
+        fn manage_chat(self: Pin<&mut TgClient>, chat_id: f64, action: &QString, value: &QString);
+        /// A local picture (a file:// URL) becomes a group's or channel's photo.
+        #[qinvokable]
+        #[cxx_name = "setChatPhoto"]
+        fn set_chat_photo(self: Pin<&mut TgClient>, chat_id: f64, url: &QUrl);
         #[qinvokable]
         #[cxx_name = "openLink"]
         fn open_link(self: Pin<&mut TgClient>, link: &QString);
@@ -280,6 +298,14 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "profileFailed"]
         fn profile_failed(self: Pin<&mut TgClient>, error: &QString);
+        /// A `manageChat()` or `loadMembers()` failed: a TDLib error code.
+        #[qsignal]
+        #[cxx_name = "manageFailed"]
+        fn manage_failed(self: Pin<&mut TgClient>, error: &QString);
+        /// A group or channel was deleted with `manageChat(id, "delete", "")`.
+        #[qsignal]
+        #[cxx_name = "chatDeleted"]
+        fn chat_deleted(self: Pin<&mut TgClient>, chat_id: f64);
         /// Adding a contact failed: a TDLib error code or NOT_ON_TELEGRAM.
         #[qsignal]
         #[cxx_name = "contactFailed"]
@@ -412,6 +438,7 @@ use lunar_notify::{Click, Notice, Notifier};
 use lunar_tg::{
     AuthStep, Avatar, Backend, CallRow, ChatRow, Command, Contact, Event, NotifyScope, Profile, SessionRow,
     PrivacyLevel, PrivacyRow, BlockedRow, ChatInfo, StorageInfo, FoundChat, SearchResults, NOTIFY_SCOPES, PRIVACY_SETTINGS,
+    AdminRights, ManageAction, MemberFilter, MemberRow, Permissions, ADMIN_RIGHT_KEYS, PERMISSION_KEYS,
 };
 
 // Qt::UserRole is 256.
@@ -462,6 +489,7 @@ pub struct TgClientRust {
     email_code_info: QString,
     two_step: QString,
     chat_info: QString,
+    chat_members: QString,
     search_results: QString,
     /// The query `searchResults` should answer.
     search_query: String,
@@ -499,6 +527,7 @@ impl Default for TgClientRust {
             email_code_info: QString::default(),
             two_step: QString::default(),
             chat_info: QString::default(),
+            chat_members: QString::default(),
             search_results: QString::default(),
             search_query: String::new(),
             unread_count: 0,
@@ -795,6 +824,30 @@ impl qobject::TgClient {
         self.request(Command::LoadChatInfo { chat_id: chat_id as i64, user_id: user_id as i64 });
     }
 
+    fn load_members(mut self: Pin<&mut Self>, chat_id: f64, filter: &QString, query: &QString) {
+        let filter = match filter.to_string().as_str() {
+            "admins" => MemberFilter::Admins,
+            "restricted" => MemberFilter::Restricted,
+            "banned" => MemberFilter::Banned,
+            _ => MemberFilter::All,
+        };
+        self.as_mut().set_chat_members(QString::default());
+        self.request(Command::LoadMembers { chat_id: chat_id as i64, filter, query: query.to_string() });
+    }
+
+    fn manage_chat(self: Pin<&mut Self>, chat_id: f64, action: &QString, value: &QString) {
+        match manage_action(&action.to_string(), &value.to_string()) {
+            Some(action) => self.request(Command::Manage { chat_id: chat_id as i64, action }),
+            None => eprintln!("lunar: unknown manageChat({action}, {value})"),
+        }
+    }
+
+    fn set_chat_photo(self: Pin<&mut Self>, chat_id: f64, url: &cxx_qt_lib::QUrl) {
+        if let Some(path) = url.to_local_file() {
+            self.request(Command::Manage { chat_id: chat_id as i64, action: ManageAction::Photo(path.to_string()) });
+        }
+    }
+
     fn open_link(self: Pin<&mut Self>, link: &QString) {
         self.request(Command::OpenLink(link.to_string()));
     }
@@ -902,6 +955,22 @@ impl qobject::TgClient {
                 }
             }
             Event::ChatInfo(info) => self.as_mut().set_chat_info(QString::from(&chat_info_json(&info))),
+            Event::Members { chat_id, filter, members } => {
+                let filter = match filter {
+                    MemberFilter::All => "all",
+                    MemberFilter::Admins => "admins",
+                    MemberFilter::Restricted => "restricted",
+                    MemberFilter::Banned => "banned",
+                };
+                let json = serde_json::json!({
+                    "chatId": chat_id,
+                    "filter": filter,
+                    "members": members.iter().map(member_json).collect::<Vec<_>>(),
+                });
+                self.as_mut().set_chat_members(QString::from(&json.to_string()));
+            }
+            Event::ManageError(error) => self.as_mut().manage_failed(&QString::from(&error)),
+            Event::ChatDeleted(chat_id) => self.as_mut().chat_deleted(chat_id as f64),
             Event::OpenExternally(url) => self.as_mut().open_externally(&QString::from(&url)),
             Event::Blocked(rows) => self.as_mut().set_blocked(QString::from(&blocked_json(&rows))),
             Event::Storage(info) => self.as_mut().set_storage(QString::from(&storage_json(&info))),
@@ -1256,27 +1325,103 @@ fn blocked_json(rows: &[BlockedRow]) -> String {
     serde_json::Value::Array(items).to_string()
 }
 
+/// {key: bool} for each of `keys`.
+fn flags_json(keys: &[&str], values: &[bool]) -> serde_json::Value {
+    serde_json::Value::Object(keys.iter().zip(values).map(|(k, v)| (k.to_string(), (*v).into())).collect())
+}
+
+/// The flags named in a {key: bool} object; missing ones are false.
+fn flags_from<const N: usize>(keys: &[&str; N], value: &serde_json::Value) -> [bool; N] {
+    std::array::from_fn(|i| value.get(keys[i]).and_then(|v| v.as_bool()).unwrap_or(false))
+}
+
+/// {userId, name, avatar, presence, lastSeen, role, title, canBeEdited,
+/// rights: {..ADMIN_RIGHT_KEYS}, permissions: {..PERMISSION_KEYS}}
+fn member_json(m: &MemberRow) -> serde_json::Value {
+    let (presence, last_seen) = m.presence.parts();
+    serde_json::json!({
+        "userId": m.user_id,
+        "name": m.name,
+        "avatar": avatar_json(&m.avatar),
+        "presence": presence,
+        "lastSeen": last_seen,
+        "role": m.role,
+        "title": m.title,
+        "canBeEdited": m.can_be_edited,
+        "rights": flags_json(&ADMIN_RIGHT_KEYS, &m.rights.0),
+        "permissions": flags_json(&PERMISSION_KEYS, &m.permissions.0),
+    })
+}
+
+/// `manageChat()`'s action and value: "title", "description", "username" (text);
+/// "deletePhoto", "resetLink", "delete" (no value); "slowMode" (seconds);
+/// "signMessages", "allHistory" ("true"/"false"); "permissions" ({key: bool});
+/// "addMembers" ([userId]); "demote", "unrestrict", "remove", "unban" (userId);
+/// "promote" ({userId, rights: {key: bool}, title}); "restrict" ({userId,
+/// permissions: {key: bool}}).
+fn manage_action(action: &str, value: &str) -> Option<ManageAction> {
+    let json = || serde_json::from_str::<serde_json::Value>(value).ok();
+    let id = || value.parse::<f64>().ok().map(|v| v as i64);
+    let user_id = |v: &serde_json::Value| v.get("userId").and_then(|v| v.as_f64()).map(|v| v as i64);
+    Some(match action {
+        "title" => ManageAction::Title(value.to_string()),
+        "description" => ManageAction::Description(value.to_string()),
+        "username" => ManageAction::Username(value.trim().trim_start_matches('@').to_string()),
+        "deletePhoto" => ManageAction::DeletePhoto,
+        "resetLink" => ManageAction::ResetLink,
+        "delete" => ManageAction::Delete,
+        "slowMode" => ManageAction::SlowMode(value.parse().ok()?),
+        "signMessages" => ManageAction::SignMessages(value == "true"),
+        "allHistory" => ManageAction::AllHistory(value == "true"),
+        "permissions" => ManageAction::Permissions(Permissions(flags_from(&PERMISSION_KEYS, &json()?))),
+        "addMembers" => ManageAction::AddMembers(
+            json()?.as_array()?.iter().filter_map(|v| v.as_f64()).map(|v| v as i64).collect(),
+        ),
+        "demote" => ManageAction::Demote(id()?),
+        "unrestrict" => ManageAction::Unrestrict(id()?),
+        "remove" => ManageAction::Remove(id()?),
+        "unban" => ManageAction::Unban(id()?),
+        "promote" => {
+            let v = json()?;
+            ManageAction::Promote {
+                user_id: user_id(&v)?,
+                rights: AdminRights(flags_from(&ADMIN_RIGHT_KEYS, v.get("rights")?)),
+                title: v.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string(),
+            }
+        }
+        "restrict" => {
+            let v = json()?;
+            ManageAction::Restrict {
+                user_id: user_id(&v)?,
+                permissions: Permissions(flags_from(&PERMISSION_KEYS, v.get("permissions")?)),
+            }
+        }
+        _ => return None,
+    })
+}
+
 /// {kind, chatId, userId, title, avatar, presence, lastSeen, memberCount, username,
 /// phone, about, aboutHtml, birthdate, inviteLink, isContact, commonGroups,
-/// members: [{userId, name, avatar, presence, lastSeen, role, title}]}
+/// members: [see `member_json`], manage: null or {isOwner, isBasic, rights,
+/// permissions, slowMode, signMessages, allHistory, adminCount, restrictedCount,
+/// bannedCount}}
 fn chat_info_json(info: &ChatInfo) -> String {
     let (presence, last_seen) = info.presence.map(|p| p.parts()).unwrap_or(("", 0));
-    let members: Vec<serde_json::Value> = info
-        .members
-        .iter()
-        .map(|m| {
-            let (presence, last_seen) = m.presence.parts();
-            serde_json::json!({
-                "userId": m.user_id,
-                "name": m.name,
-                "avatar": avatar_json(&m.avatar),
-                "presence": presence,
-                "lastSeen": last_seen,
-                "role": m.role,
-                "title": m.title,
-            })
+    let members: Vec<serde_json::Value> = info.members.iter().map(member_json).collect();
+    let manage = info.manage.as_ref().map(|m| {
+        serde_json::json!({
+            "isOwner": m.is_owner,
+            "isBasic": m.is_basic,
+            "rights": flags_json(&ADMIN_RIGHT_KEYS, &m.rights.0),
+            "permissions": flags_json(&PERMISSION_KEYS, &m.permissions.0),
+            "slowMode": m.slow_mode,
+            "signMessages": m.sign_messages,
+            "allHistory": m.all_history,
+            "adminCount": m.admin_count,
+            "restrictedCount": m.restricted_count,
+            "bannedCount": m.banned_count,
         })
-        .collect();
+    });
     serde_json::json!({
         "kind": info.kind,
         "chatId": info.chat_id,
@@ -1295,6 +1440,7 @@ fn chat_info_json(info: &ChatInfo) -> String {
         "isContact": info.is_contact,
         "commonGroups": info.common_groups,
         "members": members,
+        "manage": manage,
     })
     .to_string()
 }
@@ -1371,4 +1517,36 @@ fn storage_json(info: &StorageInfo) -> String {
 /// A row's order in a chat list; 0 when it is not in it.
 fn order_in(row: &ChatRow, list: i32) -> i64 {
     row.position(list).map_or(0, |p| p.order)
+}
+
+#[cfg(test)]
+mod manage_tests {
+    use super::*;
+
+    #[test]
+    fn manage_actions_parse() {
+        assert!(matches!(manage_action("title", "Нова назва"), Some(ManageAction::Title(t)) if t == "Нова назва"));
+        assert!(matches!(manage_action("username", " @lunar_chat "), Some(ManageAction::Username(u)) if u == "lunar_chat"));
+        assert!(matches!(manage_action("slowMode", "30"), Some(ManageAction::SlowMode(30))));
+        assert!(matches!(manage_action("remove", "1234567890123"), Some(ManageAction::Remove(1234567890123))));
+        let Some(ManageAction::Permissions(p)) = manage_action("permissions", r#"{"messages": true, "pin": true}"#) else { panic!() };
+        assert!(p.0[0] && p.0[11] && !p.0[1]);
+        let Some(ManageAction::Promote { user_id, rights, title }) =
+            manage_action("promote", r#"{"userId": 42, "rights": {"delete": true, "promote": true}, "title": "Модератор"}"#)
+        else {
+            panic!()
+        };
+        assert_eq!((user_id, title.as_str()), (42, "Модератор"));
+        assert!(rights.get("delete") && rights.get("promote") && !rights.get("changeInfo"));
+        assert!(matches!(manage_action("addMembers", "[1, 2]"), Some(ManageAction::AddMembers(ids)) if ids == [1, 2]));
+        assert!(manage_action("promote", "not json").is_none());
+        assert!(manage_action("nonsense", "").is_none());
+    }
+
+    #[test]
+    fn member_flags_round_trip() {
+        let rights = AdminRights([true, false, true, false, true, false, true, false, true, false, true, false, true]);
+        let json = flags_json(&ADMIN_RIGHT_KEYS, &rights.0);
+        assert_eq!(AdminRights(flags_from(&ADMIN_RIGHT_KEYS, &json)), rights);
+    }
 }

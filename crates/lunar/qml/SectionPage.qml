@@ -189,6 +189,7 @@ Popup {
             userId: page.infoUserId
             openChatId: page.openChatId
             onChatRequested: (chatId, title, avatarPath, avatarMini) => page.chatRequested(chatId, title, avatarPath, avatarMini)
+            onCloseRequested: page.close()
         }
     }
     Component {
