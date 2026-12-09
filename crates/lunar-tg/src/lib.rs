@@ -1726,7 +1726,11 @@ pub enum ChatEvent {
     /// A still of this video (file id) is ready: see `video_frame`.
     FrameReady(i32),
     /// What the context menu offers for a message.
-    MessageMenu { id: i64, can_delete: bool, can_delete_for_all: bool, can_edit: bool, link: String },
+    MessageMenu { id: i64, can_delete: bool, can_delete_for_all: bool, can_edit: bool, can_pin: bool, is_pinned: bool, link: String },
+    /// The chat's (or topic's) pinned messages, newest first (`load_pinned`).
+    Pinned(Vec<ReplyPreview>),
+    /// A message was pinned or unpinned: the list is out of date.
+    PinsChanged,
     /// A message was edited (its new content comes as `Edited`).
     MarkedEdited(i64),
     /// The draft left in this chat (or topic), as markdown: after opening.
@@ -1910,6 +1914,10 @@ enum ChatCommand {
     SaveDraft { text: String, reply_to: i64 },
     /// The user is typing: the other side sees it for a few seconds.
     Typing,
+    /// Answered by `ChatEvent::Pinned`.
+    LoadPinned,
+    /// Pins (for everyone, quietly) or unpins a message.
+    Pin { id: i64, pin: bool },
     /// New text (markdown) for a message, or new caption for media.
     Edit { id: i64, text: String },
 }
@@ -2243,6 +2251,15 @@ impl ChatHandle {
     /// Starts downloading a file; progress comes as `ChatEvent::File`.
     pub fn download(&self, file_id: i32) {
         self.request(ChatCommand::Download(file_id));
+    }
+
+    /// The pinned messages; answered by `ChatEvent::Pinned`.
+    pub fn load_pinned(&self) {
+        self.request(ChatCommand::LoadPinned);
+    }
+
+    pub fn pin(&self, message_id: i64, pin: bool) {
+        self.request(ChatCommand::Pin { id: message_id, pin });
     }
 
     /// Shows the other side that the user is typing (lasts about 5 s).
@@ -2599,6 +2616,13 @@ async fn handle_updates(
                         MessageSender::Chat(s) => (s.chat_id, shared.chat_titles.lock().unwrap().get(&s.chat_id).cloned()),
                     };
                     listener(ChatEvent::Action { sender_id, name: name.unwrap_or_default(), action: action_word(&u.action) });
+                }
+                None
+            }
+            // The pinned list is asked for again (`ChatHandle::load_pinned`).
+            Update::MessageIsPinned(u) => {
+                if let Some(listener) = shared.listener(u.chat_id) {
+                    listener(ChatEvent::PinsChanged);
                 }
                 None
             }
@@ -3328,6 +3352,10 @@ async fn run_chat_command(
         ChatCommand::LoadMenu(message_id) => {
             let tdlib_rs::enums::MessageProperties::MessageProperties(props) =
                 functions::get_message_properties(chat_id, message_id, client_id).await?;
+            let is_pinned = match functions::get_message(chat_id, message_id, client_id).await {
+                Ok(tdlib_rs::enums::Message::Message(m)) => m.is_pinned,
+                Err(_) => false,
+            };
             let link = if props.can_get_link {
                 match functions::get_message_link(chat_id, message_id, 0, true, false, client_id).await {
                     Ok(tdlib_rs::enums::MessageLink::MessageLink(l)) => l.link,
@@ -3342,6 +3370,8 @@ async fn run_chat_command(
                     can_delete: props.can_be_deleted_only_for_self || props.can_be_deleted_for_all_users,
                     can_delete_for_all: props.can_be_deleted_for_all_users,
                     can_edit: props.can_be_edited,
+                    can_pin: props.can_be_pinned,
+                    is_pinned,
                     link,
                 });
             }
@@ -3500,6 +3530,30 @@ async fn run_chat_command(
         ChatCommand::Seen(ids) => {
             let source = Some(history_source(topic));
             functions::view_messages(chat_id, ids, source, false, client_id).await
+        }
+        ChatCommand::LoadPinned => {
+            let filter = Some(tdlib_rs::enums::SearchMessagesFilter::Pinned);
+            let found = functions::search_chat_messages(chat_id, topic_input(topic), String::new(), None, 0, 0, 50, filter, client_id).await?;
+            let tdlib_rs::enums::FoundChatMessages::FoundChatMessages(found) = found;
+            let pinned = found
+                .messages
+                .iter()
+                .map(|m| {
+                    let row = shared.row(m);
+                    ReplyPreview { message_id: m.id, sender_name: row.sender_name, kind: row.kind, text: row.text }
+                })
+                .collect();
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::Pinned(pinned));
+            }
+            Ok(())
+        }
+        ChatCommand::Pin { id, pin } => {
+            if pin {
+                functions::pin_chat_message(chat_id, id, true, false, client_id).await
+            } else {
+                functions::unpin_chat_message(chat_id, id, client_id).await
+            }
         }
         ChatCommand::Typing => {
             let action = Some(tdlib_rs::enums::ChatAction::Typing);

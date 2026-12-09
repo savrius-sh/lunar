@@ -380,6 +380,7 @@ Item {
     onChatIdChanged: {
         // The model still holds the chat being left: its draft goes there.
         flushDraft();
+        pinnedAt = 0;
         Qt.callLater(page.reopen);
         setInput("");
         replyTo = null;
@@ -535,6 +536,91 @@ Item {
                     : messages.topicId !== 0 ? page.title
                     : page.showTopics ? qsTr("%n topic(s)", "", page.topics.length)
                     : page.peerText
+            }
+        }
+    }
+
+    // Pinned messages, newest first; the bar shows one, and a click goes to it
+    // and moves on to the next older one, as in Telegram.
+    readonly property var pinnedList: messages.pinned !== "" ? JSON.parse(messages.pinned) : []
+    property int pinnedAt: 0
+    readonly property var pinnedShown: pinnedList.length > 0 ? pinnedList[Math.min(pinnedAt, pinnedList.length - 1)] : null
+    onPinnedListChanged: if (pinnedAt >= pinnedList.length) pinnedAt = 0
+
+    Rectangle {
+        id: pinBar
+
+        anchors { left: parent.left; right: parent.right; top: header.bottom }
+        height: page.pinnedShown !== null && !page.showTopics ? 48 : 0
+        visible: height > 0
+        color: page.theme.bg
+        z: 1
+
+        Rectangle {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: 1
+            color: page.theme.surface
+        }
+        // One segment per pinned message (up to 4), the shown one lit.
+        Column {
+            id: pinMarks
+
+            anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+            spacing: 2
+
+            Repeater {
+                model: Math.min(page.pinnedList.length, 4)
+
+                Rectangle {
+                    required property int index
+
+                    width: 3
+                    height: (32 - 2 * (Math.min(page.pinnedList.length, 4) - 1)) / Math.min(page.pinnedList.length, 4)
+                    radius: 1.5
+                    color: page.theme.accent
+                    opacity: index === Math.min(page.pinnedAt, 3) ? 1 : 0.35
+                }
+            }
+        }
+        Column {
+            anchors { left: pinMarks.right; leftMargin: 10; right: pinIconBar.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+
+            Text {
+                width: parent.width
+                color: page.theme.accent
+                elide: Text.ElideRight
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                text: page.pinnedList.length > 1
+                      ? qsTr("Pinned message #%1").arg(page.pinnedList.length - Math.min(page.pinnedAt, page.pinnedList.length - 1))
+                      : qsTr("Pinned message")
+            }
+            Text {
+                width: parent.width
+                color: page.theme.fg
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                textFormat: Text.PlainText
+                font.pixelSize: 13
+                text: page.pinnedShown !== null ? page.theme.messageText(page.pinnedShown.kind, page.pinnedShown.text).replace(/\n/g, " ") : ""
+            }
+        }
+        Icon {
+            id: pinIconBar
+
+            anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+            width: 18
+            height: 18
+            name: "pin"
+            color: page.theme.muted
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                const shown = page.pinnedShown;
+                messages.openAt(page.chatId, shown.id);
+                page.pinnedAt = (page.pinnedAt + 1) % page.pinnedList.length;
             }
         }
     }
@@ -757,7 +843,7 @@ Item {
     ListView {
         id: list
 
-        anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: replyBar.top }
+        anchors { left: parent.left; right: parent.right; top: pinBar.bottom; bottom: replyBar.top }
         clip: true
         model: messages
         // Row 0 is the newest message and sits at the bottom; new messages push up.
@@ -1899,6 +1985,12 @@ Item {
             visible: messageMenu.props !== null && messageMenu.props.canEdit === true
             height: visible ? implicitHeight : 0
             onTriggered: page.startEdit(messageMenu.messageId)
+        }
+        MenuItem {
+            text: messageMenu.props !== null && messageMenu.props.isPinned ? qsTr("Unpin") : qsTr("Pin")
+            visible: messageMenu.props !== null && messageMenu.props.canPin === true
+            height: visible ? implicitHeight : 0
+            onTriggered: messages.pinMessage(messageMenu.messageId, !messageMenu.props.isPinned)
         }
         MenuItem {
             text: qsTr("Forward")

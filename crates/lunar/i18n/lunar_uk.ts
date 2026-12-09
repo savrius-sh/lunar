@@ -464,14 +464,14 @@
         <translation>Не вдалося записати голосове: %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="533"/>
-        <location filename="../qml/ChatPage.qml" line="627"/>
-        <location filename="../qml/ChatPage.qml" line="1359"/>
+        <location filename="../qml/ChatPage.qml" line="534"/>
+        <location filename="../qml/ChatPage.qml" line="713"/>
+        <location filename="../qml/ChatPage.qml" line="1445"/>
         <source>Loading…</source>
         <translation>Завантаження…</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatPage.qml" line="536"/>
+        <location filename="../qml/ChatPage.qml" line="537"/>
         <source>%n topic(s)</source>
         <translation>
             <numerusform>%n тема</numerusform>
@@ -480,27 +480,27 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="627"/>
+        <location filename="../qml/ChatPage.qml" line="713"/>
         <source>No topics</source>
         <translation>Тем немає</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="829"/>
+        <location filename="../qml/ChatPage.qml" line="915"/>
         <source>You have read all posts in this channel</source>
         <translation>Ви переглянули всі дописи цього каналу</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="860"/>
+        <location filename="../qml/ChatPage.qml" line="946"/>
         <source>Keep scrolling to open</source>
         <translation>Прокручуйте далі, щоб відкрити</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="860"/>
+        <location filename="../qml/ChatPage.qml" line="946"/>
         <source>Next channel</source>
         <translation>Наступний канал</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatPage.qml" line="874"/>
+        <location filename="../qml/ChatPage.qml" line="960"/>
         <source>%n unread post(s)</source>
         <translation>
             <numerusform>%n непрочитаний допис</numerusform>
@@ -509,63 +509,73 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1016"/>
+        <location filename="../qml/ChatPage.qml" line="1102"/>
         <source>Unread messages</source>
         <translation>Непрочитані повідомлення</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1053"/>
-        <location filename="../qml/ChatPage.qml" line="1055"/>
+        <location filename="../qml/ChatPage.qml" line="1139"/>
+        <location filename="../qml/ChatPage.qml" line="1141"/>
         <source>Add reaction</source>
         <translation>Додати реакцію</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1085"/>
+        <location filename="../qml/ChatPage.qml" line="1171"/>
         <source>You</source>
         <translation>Ви</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1175"/>
+        <location filename="../qml/ChatPage.qml" line="1261"/>
         <source>Forwarded from %1</source>
         <translation>Переслано від %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1175"/>
+        <location filename="../qml/ChatPage.qml" line="1261"/>
         <source>unknown</source>
         <translation>невідомого</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1215"/>
+        <location filename="../qml/ChatPage.qml" line="1301"/>
         <source>Deleted message</source>
         <translation>Видалене повідомлення</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="437"/>
+        <location filename="../qml/ChatPage.qml" line="438"/>
         <source>Read</source>
         <translation>Прочитано</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="409"/>
+        <location filename="../qml/ChatPage.qml" line="410"/>
         <source>edited</source>
         <translation>змінено</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="437"/>
+        <location filename="../qml/ChatPage.qml" line="438"/>
         <source>Sent</source>
         <translation>Надіслано</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="444"/>
+        <location filename="../qml/ChatPage.qml" line="445"/>
         <source>not sent</source>
         <translation>не надіслано</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="549"/>
+        <location filename="../qml/ChatPage.qml" line="595"/>
+        <source>Pinned message #%1</source>
+        <translation>Закріплене повідомлення #%1</translation>
+    </message>
+    <message>
+        <location filename="../qml/ChatPage.qml" line="596"/>
+        <source>Pinned message</source>
+        <translation>Закріплене повідомлення</translation>
+    </message>
+    <message>
+        <location filename="../qml/ChatPage.qml" line="635"/>
         <source>bot</source>
         <translation>бот</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatPage.qml" line="551"/>
+        <location filename="../qml/ChatPage.qml" line="637"/>
         <source>%n member(s)</source>
         <translation>
             <numerusform>%n учасник</numerusform>
@@ -574,7 +584,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatPage.qml" line="553"/>
+        <location filename="../qml/ChatPage.qml" line="639"/>
         <source>%n subscriber(s)</source>
         <translation>
             <numerusform>%n підписник</numerusform>
@@ -583,52 +593,52 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="561"/>
+        <location filename="../qml/ChatPage.qml" line="647"/>
         <source>online</source>
         <translation>у мережі</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="567"/>
+        <location filename="../qml/ChatPage.qml" line="653"/>
         <source>last seen today at %1</source>
         <translation>був(-ла) сьогодні о %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="570"/>
+        <location filename="../qml/ChatPage.qml" line="656"/>
         <source>last seen yesterday at %1</source>
         <translation>був(-ла) вчора о %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="571"/>
+        <location filename="../qml/ChatPage.qml" line="657"/>
         <source>last seen %1</source>
         <translation>був(-ла) %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="574"/>
+        <location filename="../qml/ChatPage.qml" line="660"/>
         <source>last seen recently</source>
         <translation>був(-ла) нещодавно</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="576"/>
+        <location filename="../qml/ChatPage.qml" line="662"/>
         <source>last seen within a week</source>
         <translation>був(-ла) цього тижня</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="578"/>
+        <location filename="../qml/ChatPage.qml" line="664"/>
         <source>last seen within a month</source>
         <translation>був(-ла) цього місяця</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="580"/>
+        <location filename="../qml/ChatPage.qml" line="666"/>
         <source>last seen a long time ago</source>
         <translation>був(-ла) давно</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="591"/>
+        <location filename="../qml/ChatPage.qml" line="677"/>
         <source>%1 and %2 are typing…</source>
         <translation>%1 і %2 друкують…</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatPage.qml" line="592"/>
+        <location filename="../qml/ChatPage.qml" line="678"/>
         <source>%n people are typing…</source>
         <translation>
             <numerusform>%n людина друкує…</numerusform>
@@ -637,210 +647,220 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="596"/>
+        <location filename="../qml/ChatPage.qml" line="682"/>
         <source>typing…</source>
         <translation>друкує…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="597"/>
+        <location filename="../qml/ChatPage.qml" line="683"/>
         <source>recording a voice message…</source>
         <translation>записує голосове…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="598"/>
+        <location filename="../qml/ChatPage.qml" line="684"/>
         <source>recording a video…</source>
         <translation>записує відео…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="599"/>
+        <location filename="../qml/ChatPage.qml" line="685"/>
         <source>recording a video message…</source>
         <translation>записує відеоповідомлення…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="600"/>
+        <location filename="../qml/ChatPage.qml" line="686"/>
         <source>sending a photo…</source>
         <translation>надсилає фото…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="601"/>
+        <location filename="../qml/ChatPage.qml" line="687"/>
         <source>sending a file…</source>
         <translation>надсилає файл…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="602"/>
+        <location filename="../qml/ChatPage.qml" line="688"/>
         <source>choosing a sticker…</source>
         <translation>вибирає стікер…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1359"/>
+        <location filename="../qml/ChatPage.qml" line="1445"/>
         <source>No messages yet</source>
         <translation>Повідомлень ще немає</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1372"/>
-        <location filename="../qml/ChatPage.qml" line="1374"/>
+        <location filename="../qml/ChatPage.qml" line="1458"/>
+        <location filename="../qml/ChatPage.qml" line="1460"/>
         <source>Go to the newest messages</source>
         <translation>До найновіших повідомлень</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1457"/>
+        <location filename="../qml/ChatPage.qml" line="1543"/>
         <source>Edit message</source>
         <translation>Редагування</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1458"/>
+        <location filename="../qml/ChatPage.qml" line="1544"/>
         <source>Reply to %1</source>
         <translation>Відповідь для %1</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1477"/>
+        <location filename="../qml/ChatPage.qml" line="1563"/>
         <source>Cancel reply</source>
         <translation>Скасувати відповідь</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1477"/>
+        <location filename="../qml/ChatPage.qml" line="1563"/>
         <source>Cancel editing</source>
         <translation>Скасувати редагування</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1514"/>
+        <location filename="../qml/ChatPage.qml" line="1600"/>
         <source>Join channel</source>
         <translation>Приєднатися до каналу</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1514"/>
+        <location filename="../qml/ChatPage.qml" line="1600"/>
         <source>Join group</source>
         <translation>Приєднатися до групи</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1540"/>
+        <location filename="../qml/ChatPage.qml" line="1626"/>
         <source>Only admins can post in this channel</source>
         <translation>Публікувати в цьому каналі можуть лише адміністратори</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1541"/>
+        <location filename="../qml/ChatPage.qml" line="1627"/>
         <source>You were removed from this channel</source>
         <translation>Вас вилучено з цього каналу</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1542"/>
+        <location filename="../qml/ChatPage.qml" line="1628"/>
         <source>You were removed from this group</source>
         <translation>Вас вилучено з цієї групи</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1543"/>
+        <location filename="../qml/ChatPage.qml" line="1629"/>
         <source>Sending messages is not allowed in this group</source>
         <translation>Надсилати повідомлення в цю групу заборонено</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1571"/>
+        <location filename="../qml/ChatPage.qml" line="1657"/>
         <source>Message</source>
         <translation>Повідомлення</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1571"/>
+        <location filename="../qml/ChatPage.qml" line="1657"/>
         <source>Caption</source>
         <translation>Підпис</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1663"/>
-        <location filename="../qml/ChatPage.qml" line="2106"/>
-        <location filename="../qml/ChatPage.qml" line="2154"/>
-        <location filename="../qml/ChatPage.qml" line="2283"/>
+        <location filename="../qml/ChatPage.qml" line="1749"/>
+        <location filename="../qml/ChatPage.qml" line="2198"/>
+        <location filename="../qml/ChatPage.qml" line="2246"/>
+        <location filename="../qml/ChatPage.qml" line="2375"/>
         <source>Cancel</source>
         <translation>Скасувати</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1680"/>
-        <location filename="../qml/ChatPage.qml" line="1682"/>
+        <location filename="../qml/ChatPage.qml" line="1766"/>
+        <location filename="../qml/ChatPage.qml" line="1768"/>
         <source>Attach file</source>
         <translation>Прикріпити файл</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1701"/>
+        <location filename="../qml/ChatPage.qml" line="1787"/>
         <source>Send files</source>
         <translation>Надіслати файли</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1723"/>
+        <location filename="../qml/ChatPage.qml" line="1809"/>
         <source>Send voice message</source>
         <translation>Надіслати голосове</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1723"/>
-        <location filename="../qml/ChatPage.qml" line="1725"/>
+        <location filename="../qml/ChatPage.qml" line="1809"/>
+        <location filename="../qml/ChatPage.qml" line="1811"/>
         <source>Record voice message</source>
         <translation>Записати голосове</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1723"/>
-        <location filename="../qml/ChatPage.qml" line="2105"/>
+        <location filename="../qml/ChatPage.qml" line="1809"/>
+        <location filename="../qml/ChatPage.qml" line="2197"/>
         <source>Send</source>
         <translation>Надіслати</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1725"/>
+        <location filename="../qml/ChatPage.qml" line="1811"/>
         <source>No microphone found</source>
         <translation>Мікрофон не знайдено</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1796"/>
+        <location filename="../qml/ChatPage.qml" line="1882"/>
         <source>Paid reaction: sent with Telegram Stars</source>
         <translation>Платна реакція: ставиться за Telegram Stars</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1888"/>
+        <location filename="../qml/ChatPage.qml" line="1974"/>
         <source>Reply</source>
         <translation>Відповісти</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1898"/>
+        <location filename="../qml/ChatPage.qml" line="1984"/>
         <source>Edit</source>
         <translation>Редагувати</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1904"/>
+        <location filename="../qml/ChatPage.qml" line="1990"/>
+        <source>Unpin</source>
+        <translation>Відкріпити</translation>
+    </message>
+    <message>
+        <location filename="../qml/ChatPage.qml" line="1990"/>
+        <source>Pin</source>
+        <translation>Закріпити</translation>
+    </message>
+    <message>
+        <location filename="../qml/ChatPage.qml" line="1996"/>
         <source>Forward</source>
         <translation>Переслати</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1908"/>
+        <location filename="../qml/ChatPage.qml" line="2000"/>
         <source>Copy Text</source>
         <translation>Копіювати текст</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1914"/>
+        <location filename="../qml/ChatPage.qml" line="2006"/>
         <source>Copy Message Link</source>
         <translation>Копіювати посилання</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1920"/>
-        <location filename="../qml/ChatPage.qml" line="2153"/>
+        <location filename="../qml/ChatPage.qml" line="2012"/>
+        <location filename="../qml/ChatPage.qml" line="2245"/>
         <source>Delete</source>
         <translation>Видалити</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1969"/>
+        <location filename="../qml/ChatPage.qml" line="2061"/>
         <source>Forward to…</source>
         <translation>Переслати в…</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1975"/>
+        <location filename="../qml/ChatPage.qml" line="2067"/>
         <source>Add a comment</source>
         <translation>Додати коментар</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="1993"/>
+        <location filename="../qml/ChatPage.qml" line="2085"/>
         <source>Search</source>
         <translation>Пошук</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="2079"/>
+        <location filename="../qml/ChatPage.qml" line="2171"/>
         <source>Drop files here to send them</source>
         <translation>Відпустіть файли тут, щоб надіслати</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/ChatPage.qml" line="2101"/>
+        <location filename="../qml/ChatPage.qml" line="2193"/>
         <source>Send %n file(s)?</source>
         <translation>
             <numerusform>Надіслати %n файл?</numerusform>
@@ -849,32 +869,32 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="2133"/>
+        <location filename="../qml/ChatPage.qml" line="2225"/>
         <source>The typed text goes with them as the caption.</source>
         <translation>Набраний текст піде з ними як підпис.</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="2149"/>
+        <location filename="../qml/ChatPage.qml" line="2241"/>
         <source>Delete message?</source>
         <translation>Видалити повідомлення?</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="2173"/>
+        <location filename="../qml/ChatPage.qml" line="2265"/>
         <source>Also delete for everyone</source>
         <translation>Також видалити для всіх</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="2228"/>
+        <location filename="../qml/ChatPage.qml" line="2320"/>
         <source>No reactions available here</source>
         <translation>Реакції тут недоступні</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="2278"/>
+        <location filename="../qml/ChatPage.qml" line="2370"/>
         <source>Open this link?</source>
         <translation>Відкрити це посилання?</translation>
     </message>
     <message>
-        <location filename="../qml/ChatPage.qml" line="2282"/>
+        <location filename="../qml/ChatPage.qml" line="2374"/>
         <source>Open</source>
         <translation>Відкрити</translation>
     </message>

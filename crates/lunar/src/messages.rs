@@ -56,6 +56,8 @@ pub mod qobject {
         /// Who is typing (or recording, sending…) now, as JSON [{name, action}];
         /// see `ChatEvent::Action` for the actions.
         #[qproperty(QString, typing, READ, NOTIFY)]
+        /// Pinned messages, newest first, as JSON [{id, sender, kind, text}]; "" for none.
+        #[qproperty(QString, pinned, READ, NOTIFY)]
         #[qproperty(bool, loading, READ, NOTIFY)]
         #[qproperty(bool, complete, READ, NOTIFY)]
         #[qproperty(bool, newer_complete, cxx_name = "newerComplete", READ, NOTIFY)]
@@ -88,6 +90,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openTopic"]
         fn open_topic(self: Pin<&mut MessageModel>, topic_id: i32);
+        /// Pins (`pin` true, for everyone) or unpins a message.
+        #[qinvokable]
+        #[cxx_name = "pinMessage"]
+        fn pin_message(self: Pin<&mut MessageModel>, message_id: i64, pin: bool);
         /// Tells the other side the user is typing; call it as they type.
         #[qinvokable]
         #[cxx_name = "sendTyping"]
@@ -403,6 +409,7 @@ pub struct MessageModelRust {
     topics: QString,
     peer: QString,
     typing: QString,
+    pinned: QString,
     /// Who acts now: sender id, name, action, since when.
     actions: Vec<(i64, String, &'static str, std::time::Instant)>,
     /// When `sendTyping` last told TDLib.
@@ -438,6 +445,12 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn pin_message(self: Pin<&mut Self>, message_id: i64, pin: bool) {
+        if let Some(chat) = &self.chat {
+            chat.pin(message_id, pin);
+        }
     }
 
     fn send_typing(mut self: Pin<&mut Self>) {
@@ -542,6 +555,10 @@ impl qobject::MessageModel {
         let Some(backend) = tg::backend() else { return };
         self.as_mut().clear();
         self.as_mut().rust_mut().actions.clear();
+        if !self.pinned.is_empty() {
+            self.as_mut().rust_mut().pinned = QString::default();
+            self.as_mut().pinned_changed();
+        }
         self.as_mut().rust_mut().typing_sent = None;
         self.as_mut().publish_typing();
         self.as_mut().set_complete(false);
@@ -571,6 +588,7 @@ impl qobject::MessageModel {
 
         // `Opened` decides where to start.
         if let Some(chat) = &self.chat {
+            chat.load_pinned();
             if message_id != 0 {
                 chat.load_around(message_id);
             } else {
@@ -913,6 +931,20 @@ impl qobject::MessageModel {
                 }
                 self.as_mut().publish_typing();
             }
+            ChatEvent::Pinned(list) => {
+                let items: Vec<serde_json::Value> = list
+                    .iter()
+                    .map(|p| serde_json::json!({ "id": p.message_id as f64, "sender": p.sender_name, "kind": p.kind.as_str(), "text": p.text }))
+                    .collect();
+                let json = if items.is_empty() { String::new() } else { serde_json::Value::Array(items).to_string() };
+                self.as_mut().rust_mut().pinned = QString::from(&json);
+                self.as_mut().pinned_changed();
+            }
+            ChatEvent::PinsChanged => {
+                if let Some(chat) = &self.chat {
+                    chat.load_pinned();
+                }
+            }
             ChatEvent::Draft(text) => {
                 self.as_mut().draft_ready(&QString::from(&text));
             }
@@ -974,8 +1006,8 @@ impl qobject::MessageModel {
                     self.replace_item(at, message);
                 }
             }
-            ChatEvent::MessageMenu { id, can_delete, can_delete_for_all, can_edit, link } => {
-                let json = serde_json::json!({ "canDelete": can_delete, "canDeleteForAll": can_delete_for_all, "canEdit": can_edit, "link": link });
+            ChatEvent::MessageMenu { id, can_delete, can_delete_for_all, can_edit, can_pin, is_pinned, link } => {
+                let json = serde_json::json!({ "canDelete": can_delete, "canDeleteForAll": can_delete_for_all, "canEdit": can_edit, "canPin": can_pin, "isPinned": is_pinned, "link": link });
                 self.as_mut().menu_ready(id, &QString::from(&json.to_string()));
             }
             ChatEvent::Reply { id, preview } => {
