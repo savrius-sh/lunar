@@ -1,28 +1,45 @@
 import QtQuick
 import QtQuick.Shapes
-import QtMultimedia
 
-// One sticker in the picker, shown the way Telegram Desktop does: the small
-// still while there is one, the sticker itself once downloaded (TGS and WEBM
-// play while the cell is on screen), and before that the sticker's outline,
-// pulsing. Only cells in view exist (GridView), so only they download and play.
+// One sticker or GIF in the picker, shown the way Telegram Desktop does: the
+// small still while there is one, the sticker itself once downloaded, and
+// before that the sticker's outline, pulsing. Animations play while the cell is
+// on screen and the picker open (`active`). Only cells in view exist
+// (GridView), so only they download and play.
 //
-//     PickerSticker { item: model; theme: app; chat: messages }
+// WEBM stickers and GIFs play as small animated WebPs made once by ffmpeg
+// (`preview`), not as videos: a video decoder per cell loads the system for
+// frames shown at 70 px. Without ffmpeg they stay still.
+//
+//     PickerSticker { item: model; theme: app; chat: messages; active: picker.opened }
 Item {
     id: cell
 
-    // {fileId, filePath, imageId, imagePath, mini, animated, lottie, outline, width, height}
+    // {fileId, filePath, imageId, imagePath, mini, animated, lottie, outline,
+    //  preview, width, height}
     property var item
     property var theme
     // The MessageModel: downloads and TGS conversion.
     property var chat
     // GIFs fill their cell; stickers keep their shape.
     property bool crop: false
+    // The picker is open: a closed one keeps its cells, which must not play.
+    property bool active: true
     readonly property bool play: item.animated && item.filePath !== "" && theme.autoplayMedia
     property var lottieItem: null
+    readonly property bool lottieShown: lottieItem !== null && lottieItem.status === 2
+
+    onActiveChanged: {
+        if (lottieItem === null)
+            return;
+        if (active)
+            lottieItem.play();
+        else
+            lottieItem.pause();
+    }
 
     function startLottie() {
-        if (lottieItem !== null || !item.lottie || !play)
+        if (lottieItem !== null || !item.lottie || !play || !active)
             return;
         const json = chat.lottiePath(item.filePath);
         if (json === "")
@@ -57,8 +74,7 @@ Item {
         width: cell.item.width
         height: cell.item.height
         scale: Math.min(cell.width, cell.height) / side
-        visible: cell.item.outline !== "" && still.status !== Image.Ready && !moving.visible
-                 && (cell.lottieItem === null || cell.lottieItem.status !== 2)
+        visible: cell.item.outline !== "" && still.status !== Image.Ready && !moving.visible && !cell.lottieShown
 
         Shape {
             anchors.fill: parent
@@ -71,7 +87,7 @@ Item {
             }
         }
         SequentialAnimation on opacity {
-            running: placeholder.visible
+            running: placeholder.visible && cell.active
             loops: Animation.Infinite
             NumberAnimation { from: 0.12; to: 0.3; duration: 700; easing.type: Easing.InOutQuad }
             NumberAnimation { from: 0.3; to: 0.12; duration: 700; easing.type: Easing.InOutQuad }
@@ -83,7 +99,7 @@ Item {
         id: still
 
         anchors.fill: parent
-        visible: !moving.visible && (cell.lottieItem === null || cell.lottieItem.status !== 2)
+        visible: !moving.visible && !cell.lottieShown
         fillMode: cell.crop ? Image.PreserveAspectCrop : Image.PreserveAspectFit
         asynchronous: true
         smooth: true
@@ -94,31 +110,16 @@ Item {
               : cell.item.mini !== "" ? "data:image/jpeg;base64," + cell.item.mini : ""
     }
 
-    // A WEBM sticker or a GIF (an MP4), muted and looping.
-    Loader {
+    // A WEBM sticker or a GIF, as its small animated WebP.
+    AnimatedImage {
         id: moving
 
         anchors.fill: parent
-        active: cell.play && !cell.item.lottie
-        visible: active && status === Loader.Ready && item.shown
-
-        sourceComponent: Item {
-            readonly property bool shown: player.playbackState === MediaPlayer.PlayingState && player.hasVideo
-
-            MediaPlayer {
-                id: player
-
-                source: "file://" + cell.item.filePath
-                videoOutput: output
-                loops: MediaPlayer.Infinite
-                Component.onCompleted: play()
-            }
-            VideoOutput {
-                id: output
-
-                anchors.fill: parent
-                fillMode: cell.crop ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
-            }
-        }
+        visible: cell.play && status === AnimatedImage.Ready
+        playing: visible && cell.active
+        fillMode: cell.crop ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+        asynchronous: true
+        smooth: true
+        source: cell.play && cell.item.preview !== "" ? "file://" + cell.item.preview : ""
     }
 }

@@ -42,7 +42,7 @@ cargo run
 
 The keys are XOR-masked with a key that changes on every build. That keeps them out of `strings` output, but it is obfuscation rather than encryption. `LUNAR_API_ID` and `LUNAR_API_HASH` in the environment override the baked-in keys.
 
-You need Rust and Qt 6: `qt6-base`, `qt6-declarative`, `qt6-multimedia` and `qt6-imageformats`. With `qt6-tools`, translations are compiled; without it the build is English only. With `ffmpeg`, Lunar can animate custom emoji, take video preview frames and draw the waveform of voice messages you record; without it, those fall back to still images and a flat waveform. With `qt6-lottie`, animated TGS stickers play; without it they show their still preview. TDLib (`libtdjson` 1.8.61) is downloaded by `tdlib-rs` during the first build.
+You need Rust and Qt 6: `qt6-base`, `qt6-declarative`, `qt6-multimedia` and `qt6-imageformats`. With `qt6-tools`, translations are compiled; without it the build is English only. With `ffmpeg`, Lunar can animate custom emoji, take video preview frames, draw the waveform of voice messages you record, and play WEBM stickers and GIFs in the picker (as small animated WebPs, which costs far less than a video decoder per cell); without it, those fall back to still images and a flat waveform. With `qt6-lottie`, animated TGS stickers play; without it they show their still preview. TDLib (`libtdjson` 1.8.61) is downloaded by `tdlib-rs` during the first build.
 
 Session data lives in `~/.local/share/lunar` and settings in `~/.config/lunar/Lunar.conf`.
 

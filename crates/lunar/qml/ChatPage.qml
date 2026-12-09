@@ -3446,7 +3446,7 @@ Item {
             }
             list.forEach((it, i) => {
                 const row = pickerModel.get(i);
-                for (const key of ["filePath", "imagePath", "outline"])
+                for (const key of ["filePath", "imagePath", "outline", "preview"])
                     if (row[key] !== it[key])
                         pickerModel.setProperty(i, key, it[key]);
             });
@@ -3538,6 +3538,7 @@ Item {
                             theme: page.theme
                             chat: messages
                             crop: picker.gifs
+                            active: picker.opened
                         }
                     }
                 }

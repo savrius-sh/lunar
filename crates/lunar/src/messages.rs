@@ -495,6 +495,9 @@ pub struct MessageModelRust {
     picker_tab: i64,
     tabs: Vec<tg::PickerTab>,
     items: Vec<tg::PickerItem>,
+    /// Small animations of picker files, by file id: "" while being made (or
+    /// when they could not be).
+    previews: HashMap<i32, String>,
     /// Who acts now: sender id, name, action, since when.
     actions: Vec<(i64, String, &'static str, std::time::Instant)>,
     /// When `sendTyping` last told TDLib.
@@ -646,6 +649,20 @@ impl qobject::MessageModel {
 
     /// Re-sends the picker's JSON (after loading, or a picture arrived).
     fn publish_picker(mut self: Pin<&mut Self>) {
+        // Downloaded WEBM stickers and GIFs: ask for their small animation.
+        let wanted: Vec<(i32, String)> = self
+            .items
+            .iter()
+            .filter(|i| i.animated && !i.lottie && !i.file.path.is_empty() && i.preview.is_empty())
+            .filter(|i| !self.previews.contains_key(&i.file.id))
+            .map(|i| (i.file.id, i.file.path.clone()))
+            .collect();
+        for (id, path) in wanted {
+            self.as_mut().rust_mut().previews.insert(id, String::new());
+            if let Some(chat) = &self.chat {
+                chat.picker_preview(id, path);
+            }
+        }
         let tabs: Vec<serde_json::Value> = self
             .tabs
             .iter()
@@ -657,7 +674,7 @@ impl qobject::MessageModel {
             .map(|i| {
                 serde_json::json!({
                     "fileId": i.file_id, "filePath": i.file.path, "imageId": i.image.id, "imagePath": i.image.path, "mini": i.mini,
-                    "animated": i.animated, "lottie": i.lottie, "outline": i.outline,
+                    "animated": i.animated, "lottie": i.lottie, "outline": i.outline, "preview": i.preview,
                     "width": i.width, "height": i.height, "emoji": i.emoji, "duration": i.duration,
                 })
             })
@@ -1235,8 +1252,27 @@ impl qobject::MessageModel {
                 self.as_mut().rust_mut().tabs = tabs;
                 self.as_mut().publish_picker();
             }
+            ChatEvent::PickerPreview { file_id, path } => {
+                self.as_mut().rust_mut().previews.insert(file_id, path.clone());
+                let mut changed = false;
+                for item in &mut self.as_mut().rust_mut().items {
+                    if item.file.id == file_id && item.preview != path {
+                        item.preview = path.clone();
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.as_mut().publish_picker();
+                }
+            }
             ChatEvent::PickerItems { tab, items } => {
                 if tab == self.picker_tab {
+                    let mut items = items;
+                    for item in &mut items {
+                        if let Some(preview) = self.previews.get(&item.file.id) {
+                            item.preview = preview.clone();
+                        }
+                    }
                     self.as_mut().rust_mut().items = items;
                     self.as_mut().publish_picker();
                 }

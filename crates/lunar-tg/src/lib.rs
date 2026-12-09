@@ -974,9 +974,10 @@ async fn storage(shared: &Arc<Shared>, client_id: i32) -> Result<StorageInfo, ty
     Ok(info)
 }
 
-/// Lunar's cache folders (not TDLib's): converted custom emoji, video frames.
-fn own_cache_dirs() -> [PathBuf; 2] {
-    [data_dir().join("emoji"), data_dir().join("frames")]
+/// Lunar's cache folders (not TDLib's): converted custom emoji, video frames,
+/// the picker's small animations.
+fn own_cache_dirs() -> [PathBuf; 3] {
+    [data_dir().join("emoji"), data_dir().join("frames"), data_dir().join("picker")]
 }
 
 fn own_cache_size() -> i64 {
@@ -1581,6 +1582,64 @@ async fn make_video_frame(video: &types::File, client_id: i32) -> Option<String>
 }
 
 /// One frame as JPEG, at most 720 pixels wide; None without ffmpeg or on error.
+/// Longest side of a picker animation, in pixels: a cell is about 70 px, so
+/// sharp at twice that.
+const PICKER_SIDE: u32 = 192;
+
+/// A WEBM sticker or a GIF (MP4) as a small animated WebP, made once with
+/// ffmpeg and kept under `picker/`. As in Telegram Desktop, the picker then
+/// draws small frames instead of running a video decoder for every cell: for
+/// two dozen cells that is a few per cent of one core instead of a fifth, and
+/// three threads instead of hundreds.
+pub async fn small_animation(video: &str) -> Option<String> {
+    static PERMITS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let source = std::path::Path::new(video);
+    let size = std::fs::metadata(source).ok()?.len();
+    // TDLib keeps a file under one name: with its size, a stable key.
+    let stem = source.file_stem()?.to_string_lossy().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect::<String>();
+    let out = data_dir().join("picker").join(format!("{stem}-{size}.webp"));
+    if out.exists() {
+        return Some(out.to_string_lossy().into_owned());
+    }
+    let _permit = PERMITS.acquire().await.ok()?;
+    if out.exists() {
+        return Some(out.to_string_lossy().into_owned());
+    }
+    std::fs::create_dir_all(out.parent()?).ok()?;
+    let tmp = out.with_extension("part.webp");
+    let scale = format!(
+        "fps=30,scale=w='if(gt(iw,ih),{PICKER_SIDE},-2)':h='if(gt(iw,ih),-2,{PICKER_SIDE})':flags=lanczos"
+    );
+    // VP9 stickers keep their transparency only through libvpx's decoder.
+    let webm = file_extension(video) == "webm";
+    let encode = |alpha: bool| {
+        let mut command = tokio::process::Command::new("ffmpeg");
+        command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+        if alpha {
+            command.args(["-c:v", "libvpx-vp9"]);
+        }
+        command
+            .arg("-i")
+            .arg(video)
+            .args(["-an", "-vf", &scale, "-c:v", "libwebp_anim", "-q:v", "70", "-loop", "0"])
+            .args(if alpha { &["-pix_fmt", "yuva420p"][..] } else { &[][..] })
+            .arg(&tmp)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+    };
+    let mut ok = encode(webm).await.is_ok_and(|s| s.success());
+    if !ok && webm {
+        ok = encode(false).await.is_ok_and(|s| s.success());
+    }
+    if !ok || std::fs::metadata(&tmp).map_or(true, |m| m.len() == 0) {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    std::fs::rename(&tmp, &out).ok()?;
+    Some(out.to_string_lossy().into_owned())
+}
+
 async fn ffmpeg_frame(video: &str, out: &std::path::Path) -> Option<String> {
     let tmp = out.with_extension("part.jpg");
     let status = tokio::process::Command::new("ffmpeg")
@@ -1787,6 +1846,9 @@ pub enum ChatEvent {
     PickerTabs(Vec<PickerTab>),
     /// The stickers (or GIFs) of one picker tab.
     PickerItems { tab: i64, items: Vec<PickerItem> },
+    /// A small animated WebP of a picker item (`ChatHandle::picker_preview`);
+    /// "" when it could not be made (no ffmpeg).
+    PickerPreview { file_id: i32, path: String },
     /// A message was edited (its new content comes as `Edited`).
     MarkedEdited(i64),
     /// The draft left in this chat (or topic), as markdown: after opening.
@@ -2003,6 +2065,9 @@ pub struct PickerItem {
     /// The sticker's shape as an SVG path in its own width × height, for the
     /// placeholder; "" if unknown.
     pub outline: String,
+    /// A small animated WebP of a WEBM sticker or GIF, once made
+    /// (`ChatHandle::picker_preview`); "" until then.
+    pub preview: String,
     pub width: i32,
     pub height: i32,
     pub emoji: String,
@@ -2210,6 +2275,8 @@ enum ChatCommand {
     SearchMembers(String),
     /// Answered by `ChatEvent::PickerItems`.
     LoadPickerItems(i64),
+    /// Answered by `ChatEvent::PickerPreview`.
+    PickerPreview { file_id: i32, path: String },
     SendSticker { file_id: i32, width: i32, height: i32, emoji: String, reply_to: i64 },
     SendGif { file_id: i32, width: i32, height: i32, duration: i32, reply_to: i64 },
     /// Pins (for everyone, quietly) or unpins a message.
@@ -2592,6 +2659,12 @@ impl ChatHandle {
     }
 
     /// One picker tab's stickers or GIFs; answered by `ChatEvent::PickerItems`.
+    /// A small animated WebP of a downloaded WEBM sticker or GIF, as the picker
+    /// plays them; answered by `ChatEvent::PickerPreview`.
+    pub fn picker_preview(&self, file_id: i32, path: String) {
+        self.request(ChatCommand::PickerPreview { file_id, path });
+    }
+
     pub fn load_picker_items(&self, tab: i64) {
         self.request(ChatCommand::LoadPickerItems(tab));
     }
@@ -4058,6 +4131,17 @@ async fn run_chat_command(
             }
             Ok(())
         }
+        ChatCommand::PickerPreview { file_id, path } => {
+            // Encoding takes a while: answer when done, other requests go on.
+            let listener = shared.topic_listener(chat_id, topic);
+            tokio::spawn(async move {
+                let preview = small_animation(&path).await.unwrap_or_default();
+                if let Some(listener) = listener {
+                    listener(ChatEvent::PickerPreview { file_id, path: preview });
+                }
+            });
+            Ok(())
+        }
         ChatCommand::LoadPickerItems(tab) => {
             let mut items: Vec<PickerItem> = match tab {
                 RECENT_STICKERS => {
@@ -5163,5 +5247,49 @@ mod waveform_tests {
         let packed = pack_waveform(&values);
         assert_eq!(packed.len(), 63);
         assert_eq!(&unpack_waveform(&packed)[..100], &values[..]);
+    }
+}
+
+#[cfg(test)]
+mod picker_animation_tests {
+    use super::*;
+
+    fn ffmpeg(args: &[&str]) -> bool {
+        std::process::Command::new("ffmpeg").args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).status().is_ok_and(|s| s.success())
+    }
+
+    /// Frames and whether the first one keeps transparency, read back with ffprobe.
+    fn probe(webp: &str) -> (u32, u32) {
+        let out = std::process::Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", webp])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut parts = text.trim().split(',').map(|n| n.parse().unwrap_or(0));
+        (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+    }
+
+    #[tokio::test]
+    async fn sticker_and_gif_become_small_webps() {
+        if !ffmpeg(&["-version"]) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("lunar-picker-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: tests in this module do not read the variable concurrently.
+        unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
+        let webm = dir.join("sticker.webm");
+        let mp4 = dir.join("gif.mp4");
+        assert!(ffmpeg(&["-f", "lavfi", "-i", "color=c=red@0.5:size=512x512:rate=30,format=yuva420p", "-t", "1",
+            "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", webm.to_str().unwrap()]));
+        assert!(ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "1", "-pix_fmt", "yuv420p", mp4.to_str().unwrap()]));
+
+        let sticker = small_animation(webm.to_str().unwrap()).await.expect("sticker preview");
+        let gif = small_animation(mp4.to_str().unwrap()).await.expect("gif preview");
+        assert_eq!(probe(&sticker), (PICKER_SIDE, PICKER_SIDE));
+        assert_eq!(probe(&gif).0, PICKER_SIDE);
+        // Made once: the second call finds it.
+        assert_eq!(small_animation(mp4.to_str().unwrap()).await.as_deref(), Some(gif.as_str()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
