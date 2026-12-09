@@ -72,8 +72,9 @@ pub mod qobject {
         /// id "0" recent stickers, "-1" saved GIFs, then sticker sets (ids are
         /// strings: they do not fit a JavaScript number); "" until loaded.
         #[qproperty(QString, picker_tabs, cxx_name = "pickerTabs", READ, NOTIFY)]
-        /// The open picker tab's items as JSON [{fileId, imageId, imagePath, mini,
-        /// width, height, emoji, duration}].
+        /// The open picker tab's items as JSON [{fileId, filePath, imageId,
+        /// imagePath, mini, animated, lottie, outline, width, height, emoji,
+        /// duration}].
         #[qproperty(QString, picker_items, cxx_name = "pickerItems", READ, NOTIFY)]
         #[qproperty(bool, loading, READ, NOTIFY)]
         #[qproperty(bool, complete, READ, NOTIFY)]
@@ -655,7 +656,8 @@ impl qobject::MessageModel {
             .iter()
             .map(|i| {
                 serde_json::json!({
-                    "fileId": i.file_id, "imageId": i.image.id, "imagePath": i.image.path, "mini": i.mini,
+                    "fileId": i.file_id, "filePath": i.file.path, "imageId": i.image.id, "imagePath": i.image.path, "mini": i.mini,
+                    "animated": i.animated, "lottie": i.lottie, "outline": i.outline,
                     "width": i.width, "height": i.height, "emoji": i.emoji, "duration": i.duration,
                 })
             })
@@ -1283,6 +1285,10 @@ impl qobject::MessageModel {
                 for item in &mut self.as_mut().rust_mut().items {
                     if item.image.id == file.id {
                         item.image = file.clone();
+                        picked = true;
+                    }
+                    if item.file.id == file.id {
+                        item.file = file.clone();
                         picked = true;
                     }
                 }

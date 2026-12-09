@@ -1985,14 +1985,24 @@ pub struct PickerTab {
     pub image: FileState,
 }
 
-/// One sticker or GIF in the picker.
+/// One sticker or GIF in the picker. As in Telegram Desktop, a cell shows the
+/// small still while there is one, the sticker itself once it is downloaded
+/// (animated ones play), and the sticker's outline before either arrives.
 #[derive(Clone, Debug, Default)]
 pub struct PickerItem {
     /// The file that is sent.
     pub file_id: i32,
-    /// What the picker shows: a small still.
+    /// The sticker (or GIF) itself.
+    pub file: FileState,
+    /// A small still in a format an image can show; id 0 for none.
     pub image: FileState,
     pub mini: String,
+    /// TGS or WEBM: plays once `file` is downloaded.
+    pub animated: bool,
+    pub lottie: bool,
+    /// The sticker's shape as an SVG path in its own width × height, for the
+    /// placeholder; "" if unknown.
+    pub outline: String,
     pub width: i32,
     pub height: i32,
     pub emoji: String,
@@ -2004,15 +2014,16 @@ pub const RECENT_STICKERS: i64 = 0;
 pub const SAVED_GIFS: i64 = -1;
 
 fn sticker_item(sticker: &types::Sticker) -> PickerItem {
-    let is_webp = matches!(sticker.format, tdlib_rs::enums::StickerFormat::Webp);
-    let image = match &sticker.thumbnail {
-        Some(t) => FileState::of(&t.file),
-        None if is_webp => FileState::of(&sticker.sticker),
-        None => FileState::default(),
-    };
+    use tdlib_rs::enums::StickerFormat;
+    // TGS and WEBM stickers often have thumbnails in their own format, which
+    // an image cannot show: those count as none.
+    let image = sticker.thumbnail.as_ref().filter(|t| readable_thumbnail(t)).map(|t| FileState::of(&t.file)).unwrap_or_default();
     PickerItem {
         file_id: sticker.sticker.id,
+        file: FileState::of(&sticker.sticker),
         image,
+        animated: !matches!(sticker.format, StickerFormat::Webp),
+        lottie: matches!(sticker.format, StickerFormat::Tgs),
         width: sticker.width,
         height: sticker.height,
         emoji: sticker.emoji.clone(),
@@ -2020,9 +2031,25 @@ fn sticker_item(sticker: &types::Sticker) -> PickerItem {
     }
 }
 
+/// Fills in the outlines TDLib keeps for stickers (no network request).
+async fn add_outlines(items: &mut [PickerItem], client_id: i32) {
+    let mut tasks = tokio::task::JoinSet::new();
+    for (at, item) in items.iter().enumerate() {
+        let file_id = item.file_id;
+        tasks.spawn(async move {
+            let path = functions::get_sticker_outline_svg_path(file_id, false, false, client_id).await;
+            (at, path.map(|tdlib_rs::enums::Text::Text(t)| t.text).unwrap_or_default())
+        });
+    }
+    while let Some(Ok((at, path))) = tasks.join_next().await {
+        items[at].outline = path;
+    }
+}
+
 fn gif_item(gif: &types::Animation) -> PickerItem {
     PickerItem {
         file_id: gif.animation.id,
+        file: FileState::of(&gif.animation),
         image: gif.thumbnail.as_ref().map(|t| FileState::of(&t.file)).unwrap_or_default(),
         mini: gif.minithumbnail.as_ref().map(|m| m.data.clone()).unwrap_or_default(),
         width: gif.width,
@@ -4024,7 +4051,7 @@ async fn run_chat_command(
             Ok(())
         }
         ChatCommand::LoadPickerItems(tab) => {
-            let items = match tab {
+            let mut items: Vec<PickerItem> = match tab {
                 RECENT_STICKERS => {
                     let tdlib_rs::enums::Stickers::Stickers(list) = functions::get_recent_stickers(false, client_id).await?;
                     list.stickers.iter().map(sticker_item).collect()
@@ -4038,6 +4065,11 @@ async fn run_chat_command(
                     set.stickers.iter().map(sticker_item).collect()
                 }
             };
+            // Local and quick: sent together with the stickers, so a cell has
+            // its placeholder from the start.
+            if tab != SAVED_GIFS {
+                add_outlines(&mut items, client_id).await;
+            }
             if let Some(listener) = shared.topic_listener(chat_id, topic) {
                 listener(ChatEvent::PickerItems { tab, items });
             }

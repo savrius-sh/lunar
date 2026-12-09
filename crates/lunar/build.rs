@@ -20,6 +20,7 @@ fn main() {
         "qml/ChatListPage.qml",
         "qml/ChatPage.qml",
         "qml/RoundCorners.qml",
+        "qml/PickerSticker.qml",
         "qml/SideMenu.qml",
         "qml/SectionPage.qml",
         "qml/ProfileSection.qml",

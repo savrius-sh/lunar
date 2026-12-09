@@ -3432,6 +3432,27 @@ Item {
         readonly property var tabs: messages.pickerTabs !== "" ? JSON.parse(messages.pickerTabs) : []
         readonly property var items: messages.pickerItems !== "" ? JSON.parse(messages.pickerItems) : []
         readonly property bool gifs: tab === "-1"
+        // The items as a ListModel: a downloaded file changes one cell's fields
+        // instead of rebuilding every cell (which would restart the animations).
+        onItemsChanged: {
+            const list = items;
+            const same = pickerModel.count === list.length
+                && list.every((it, i) => pickerModel.get(i).fileId === it.fileId);
+            if (!same) {
+                pickerModel.clear();
+                for (const it of list)
+                    pickerModel.append(it);
+                return;
+            }
+            list.forEach((it, i) => {
+                const row = pickerModel.get(i);
+                for (const key of ["filePath", "imagePath", "outline"])
+                    if (row[key] !== it[key])
+                        pickerModel.setProperty(i, key, it[key]);
+            });
+        }
+
+        ListModel { id: pickerModel }
         // Common emoji, as Telegram's first page has them.
         readonly property var emoji: ("😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥳 😏 😒 😞 😔 😟 😕 🙁 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👻 💀 ☠️ 👽 🤖 💩 😺 😸 😹 😻 😼 😽 🙀 😿 😾 "
                                    + "👍 👎 👌 🤌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐 🖖 👋 🤝 🙏 👏 🙌 👐 🤲 💪 🫶 ✍️ 💅 👀 🧠 "
@@ -3468,19 +3489,22 @@ Item {
             clip: true
             cellWidth: picker.tab === "emoji" ? width / 8 : picker.gifs ? width / 3 : width / 5
             cellHeight: picker.tab === "emoji" ? cellWidth : picker.gifs ? cellWidth * 0.75 : cellWidth
-            model: picker.tab === "emoji" ? picker.emoji : picker.items
+            model: picker.tab === "emoji" ? picker.emoji : pickerModel
             ScrollBar.vertical: ScrollBar {}
 
             delegate: ItemDelegate {
                 id: cell
 
-                required property var modelData
-                readonly property bool isEmoji: typeof modelData === "string"
+                // An emoji string (from the array), or a sticker or GIF (ListModel row).
+                required property var model
+                readonly property bool isEmoji: picker.tab === "emoji"
+                readonly property var modelData: isEmoji ? model.modelData : model
 
                 width: pickerGrid.cellWidth
                 height: pickerGrid.cellHeight
                 padding: 3
-                Component.onCompleted: if (!isEmoji && modelData.imagePath === "" && modelData.imageId !== 0) messages.download(modelData.imageId)
+                // GIFs show their still; stickers load in PickerSticker.
+                Component.onCompleted: if (picker.gifs && modelData.imagePath === "" && modelData.imageId !== 0) messages.download(modelData.imageId)
                 onClicked: {
                     if (isEmoji) {
                         input.insert(input.cursorPosition, modelData);
@@ -3507,10 +3531,20 @@ Item {
                         font.pixelSize: 24
                         text: cell.isEmoji ? cell.modelData : ""
                     }
+                    Loader {
+                        anchors.fill: parent
+                        active: !cell.isEmoji && !picker.gifs
+
+                        sourceComponent: PickerSticker {
+                            item: cell.modelData
+                            theme: page.theme
+                            chat: messages
+                        }
+                    }
                     Image {
                         anchors.fill: parent
-                        visible: !cell.isEmoji
-                        fillMode: picker.gifs ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                        visible: picker.gifs
+                        fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         smooth: true
                         sourceSize.width: 160
