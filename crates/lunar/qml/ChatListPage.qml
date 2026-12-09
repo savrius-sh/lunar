@@ -389,6 +389,7 @@ Item {
             required property int lastStatus
             required property bool isMuted
             required property string draft
+            required property bool isSecret
 
             // Pictures normally arrive on their own; a row that comes into view
             // without one asks again (a failed or never-started download).
@@ -421,10 +422,21 @@ Item {
                     mini: row.avatarMini
                 }
 
+                // Secret chats: a lock before the name, as in Telegram.
+                Icon {
+                    id: secretIcon
+
+                    anchors { left: avatar.right; leftMargin: 12; verticalCenter: titleText.verticalCenter }
+                    visible: row.isSecret
+                    width: visible ? 14 : 0
+                    height: 14
+                    name: "lock"
+                    color: page.theme.accent
+                }
                 Text {
                     id: titleText
 
-                    anchors { left: avatar.right; leftMargin: 12; right: statusIcon.visible ? statusIcon.left : dateText.left; rightMargin: row.isMuted ? 26 : 8; top: avatar.top; topMargin: 3 }
+                    anchors { left: secretIcon.right; leftMargin: row.isSecret ? 4 : 0; right: statusIcon.visible ? statusIcon.left : dateText.left; rightMargin: row.isMuted ? 26 : 8; top: avatar.top; topMargin: 3 }
                     color: page.theme.fg
                     elide: Text.ElideRight
                     font.pixelSize: 15

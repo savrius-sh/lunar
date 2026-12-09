@@ -253,6 +253,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openLink"]
         fn open_link(self: Pin<&mut TgClient>, link: &QString);
+        /// Starts a secret chat with a user: answered by `chatReady`.
+        #[qinvokable]
+        #[cxx_name = "startSecretChat"]
+        fn start_secret_chat(self: Pin<&mut TgClient>, user_id: f64);
         /// Opens the private chat with a user: answered by `chatReady`.
         #[qinvokable]
         #[cxx_name = "openUserChat"]
@@ -425,6 +429,7 @@ const ROLE_LAST_STATUS: i32 = 266;
 const ROLE_MUTED: i32 = 267;
 /// Text typed there but not sent; "" for none.
 const ROLE_DRAFT: i32 = 268;
+const ROLE_SECRET: i32 = 269;
 
 pub struct TgClientRust {
     auth_state: QString,
@@ -798,6 +803,10 @@ impl qobject::TgClient {
         self.request(Command::Unblock { id: id as i64, is_user });
     }
 
+    fn start_secret_chat(self: Pin<&mut Self>, user_id: f64) {
+        self.request(Command::StartSecretChat(user_id as i64));
+    }
+
     fn open_user_chat(self: Pin<&mut Self>, user_id: f64) {
         self.request(Command::OpenUserChat(user_id as i64));
     }
@@ -1084,6 +1093,7 @@ impl qobject::TgClient {
             ROLE_LAST_STATUS => QVariant::from(&(row.last_status as i32)),
             ROLE_MUTED => QVariant::from(&row.is_muted),
             ROLE_DRAFT => QVariant::from(&QString::from(&row.draft)),
+            ROLE_SECRET => QVariant::from(&row.is_secret),
             _ => QVariant::default(),
         }
     }
@@ -1103,6 +1113,7 @@ impl qobject::TgClient {
         roles.insert(ROLE_LAST_STATUS, QByteArray::from("lastStatus"));
         roles.insert(ROLE_MUTED, QByteArray::from("isMuted"));
         roles.insert(ROLE_DRAFT, QByteArray::from("draft"));
+        roles.insert(ROLE_SECRET, QByteArray::from("isSecret"));
         roles
     }
 }

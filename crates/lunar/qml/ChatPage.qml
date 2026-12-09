@@ -605,13 +605,29 @@ Item {
         Column {
             anchors { left: headerAvatar.right; leftMargin: 12; right: searchButton.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
 
-            Text {
+            Row {
                 width: parent.width
-                color: page.theme.fg
-                elide: Text.ElideRight
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
-                text: messages.topicId !== 0 ? page.topicName : page.title
+                spacing: 5
+
+                // Secret chats: a lock before the name.
+                Icon {
+                    id: headerLock
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: page.access !== null && page.access.isSecret === true
+                    width: 15
+                    height: 15
+                    name: "lock"
+                    color: page.theme.accent
+                }
+                Text {
+                    width: parent.width - (headerLock.visible ? headerLock.width + parent.spacing : 0)
+                    color: page.theme.fg
+                    elide: Text.ElideRight
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    text: messages.topicId !== 0 ? page.topicName : page.title
+                }
             }
             Text {
                 width: parent.width
@@ -2543,6 +2559,8 @@ Item {
                         return "";
                     switch (page.access.restriction) {
                     case "readonly": return qsTr("Only admins can post in this channel");
+                    case "secret-pending": return qsTr("Waiting for %1 to come online…").arg(page.title);
+                    case "secret-closed": return qsTr("This secret chat was closed");
                     case "banned": return page.isChannel ? qsTr("You were removed from this channel")
                                                          : qsTr("You were removed from this group");
                     default: return qsTr("Sending messages is not allowed in this group");

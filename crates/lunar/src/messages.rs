@@ -1366,6 +1366,7 @@ impl qobject::MessageModel {
                     "canSendMedia": access.can_send_media,
                     "canJoin": access.can_join,
                     "isForum": access.is_forum,
+                    "isSecret": access.is_secret,
                     "restriction": access.restriction.as_str(),
                 });
                 self.as_mut().set_access(QString::from(&json.to_string()));

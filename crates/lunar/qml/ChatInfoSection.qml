@@ -212,12 +212,15 @@ Item {
             }
 
             // Write to them, or open the chat, unless it is the one already open:
-            // a tile with an icon over its label, like Telegram's profile actions.
+            // tiles with an icon over a label, like Telegram's profile actions.
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 16
+                spacing: 10
+
             AbstractButton {
                 id: messageButton
 
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 16
                 Layout.preferredWidth: Math.max(112, tileLabel.implicitWidth + 32)
                 Layout.preferredHeight: 64
                 visible: sectionView.info !== null && sectionView.info.kind !== "deleted"
@@ -261,6 +264,51 @@ Item {
                     color: messageButton.down ? sectionView.theme.surfaceHover
                          : messageButton.hovered ? sectionView.theme.surfaceHover : sectionView.theme.surface
                 }
+            }
+
+            // An end-to-end encrypted chat with a person (not a bot, not oneself).
+            AbstractButton {
+                id: secretButton
+
+                readonly property real myId: sectionView.client.profile !== "" ? JSON.parse(sectionView.client.profile).userId || 0 : 0
+
+                Layout.preferredWidth: Math.max(112, secretLabel.implicitWidth + 32)
+                Layout.preferredHeight: 64
+                visible: sectionView.info !== null && sectionView.info.kind === "user" && (sectionView.info.userId || 0) !== 0
+                         && sectionView.info.userId !== myId
+                hoverEnabled: true
+                text: qsTr("Secret chat")
+                Accessible.name: text
+                onClicked: sectionView.client.startSecretChat(sectionView.info.userId)
+
+                contentItem: Item {
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        Icon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 22
+                            height: 22
+                            name: "lock"
+                            color: sectionView.theme.accent
+                        }
+                        Text {
+                            id: secretLabel
+
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            color: sectionView.theme.accent
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            text: secretButton.text
+                        }
+                    }
+                }
+                background: Rectangle {
+                    radius: 14
+                    color: secretButton.hovered ? sectionView.theme.surfaceHover : sectionView.theme.surface
+                }
+            }
             }
 
             Rectangle {

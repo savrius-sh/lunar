@@ -300,6 +300,8 @@ pub struct ChatRow {
     pub is_channel: bool,
     /// Text typed but not sent, on one line; "" for none.
     pub draft: String,
+    /// A secret (end-to-end encrypted) chat.
+    pub is_secret: bool,
 }
 
 /// The main chat list.
@@ -377,6 +379,10 @@ pub enum Restriction {
     Banned,
     /// Not a member, and the chat wants members only.
     NotMember,
+    /// A secret chat the other side has not accepted yet.
+    SecretPending,
+    /// A secret chat that was closed: nothing more goes through it.
+    SecretClosed,
 }
 
 impl Restriction {
@@ -387,6 +393,8 @@ impl Restriction {
             Self::Restricted => "restricted",
             Self::Banned => "banned",
             Self::NotMember => "left",
+            Self::SecretPending => "secret-pending",
+            Self::SecretClosed => "secret-closed",
         }
     }
 }
@@ -404,6 +412,8 @@ pub struct ChatAccess {
     pub restriction: Restriction,
     /// A group split into topics (`ChatHandle::load_topics`).
     pub is_forum: bool,
+    /// End-to-end encrypted, on this device only.
+    pub is_secret: bool,
 }
 
 fn can_send_media(p: &types::ChatPermissions) -> bool {
@@ -458,15 +468,31 @@ fn supergroup_chat_id(supergroup_id: i64) -> i64 {
     -1_000_000_000_000 - supergroup_id
 }
 
+/// Secret chat ids map to chat ids like this (TDLib's scheme).
+fn secret_chat_id(secret_chat_id: i32) -> i64 {
+    -2_000_000_000_000 + secret_chat_id as i64
+}
+
 async fn chat_access(chat_id: i64, client_id: i32) -> Result<ChatAccess, types::Error> {
     let tdlib_rs::enums::Chat::Chat(chat) = functions::get_chat(chat_id, client_id).await?;
     Ok(match &chat.r#type {
-        ChatType::Private(_) | ChatType::Secret(_) => ChatAccess {
+        ChatType::Private(_) => ChatAccess {
             kind: ChatKind::Private,
             can_send: true,
             can_send_media: true,
             ..Default::default()
         },
+        ChatType::Secret(t) => {
+            use tdlib_rs::enums::SecretChatState as S;
+            let tdlib_rs::enums::SecretChat::SecretChat(secret) = functions::get_secret_chat(t.secret_chat_id, client_id).await?;
+            let restriction = match secret.state {
+                S::Ready => Restriction::None,
+                S::Pending => Restriction::SecretPending,
+                S::Closed => Restriction::SecretClosed,
+            };
+            let open = restriction == Restriction::None;
+            ChatAccess { kind: ChatKind::Private, can_send: open, can_send_media: open, restriction, is_secret: true, ..Default::default() }
+        }
         ChatType::BasicGroup(g) => {
             let tdlib_rs::enums::BasicGroup::BasicGroup(group) =
                 functions::get_basic_group(g.basic_group_id, client_id).await?;
@@ -1274,6 +1300,8 @@ pub enum Command {
     Unblock { id: i64, is_user: bool },
     /// The private chat with a user; answered by `Event::ChatReady`.
     OpenUserChat(i64),
+    /// Starts a secret chat with a user; answered by `Event::ChatReady`.
+    StartSecretChat(i64),
     /// Leave the account; the login screen comes back.
     LogOut,
 }
@@ -2609,6 +2637,7 @@ struct ChatState {
     /// The other side read our messages up to this one.
     read_outbox: i64,
     is_channel: bool,
+    is_secret: bool,
     /// Index into `NOTIFY_SCOPES`: whose default applies.
     scope: usize,
     /// The chat's own setting, None while it follows the default.
@@ -2653,6 +2682,7 @@ impl ChatState {
             positions: self.positions.clone(),
             is_channel: self.is_channel,
             draft: self.draft.clone(),
+            is_secret: self.is_secret,
         }
     }
 
@@ -2711,6 +2741,7 @@ async fn handle_updates(
                     unread_count: chat.unread_count,
                     read_outbox: chat.last_read_outbox_message_id,
                     is_channel: matches!(&chat.r#type, ChatType::Supergroup(g) if g.is_channel),
+                    is_secret: matches!(&chat.r#type, ChatType::Secret(_)),
                     scope: match &chat.r#type {
                         ChatType::Private(_) | ChatType::Secret(_) => 0,
                         ChatType::Supergroup(g) if g.is_channel => 2,
@@ -2821,6 +2852,11 @@ async fn handle_updates(
             }
             Update::ChatPermissions(u) => {
                 refresh_access(&shared, client_id, u.chat_id);
+                None
+            }
+            // Accepted or closed: what the field allows changes.
+            Update::SecretChat(u) => {
+                refresh_access(&shared, client_id, secret_chat_id(u.secret_chat.id));
                 None
             }
             Update::Supergroup(u) => {
@@ -3515,6 +3551,12 @@ async fn run_command(
             };
             functions::set_message_sender_block_list(sender, None, client_id).await?;
             emit(Event::Blocked(blocked(shared, client_id).await?));
+            Ok(())
+        }
+        Command::StartSecretChat(user_id) => {
+            let tdlib_rs::enums::Chat::Chat(chat) = functions::create_new_secret_chat(user_id, client_id).await?;
+            let avatar = chat_avatar(shared, client_id, &chat.photo);
+            emit(Event::ChatReady { chat_id: chat.id, title: chat.title, avatar });
             Ok(())
         }
         Command::OpenUserChat(user_id) => {
