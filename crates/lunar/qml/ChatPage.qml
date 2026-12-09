@@ -227,6 +227,15 @@ Item {
     }
     Connections {
         target: messages
+        // A bot's reply to a button: a link to open, or a note.
+        function onBotAnswer(text, alert, url) {
+            if (url !== "") {
+                linkConfirm.address = url;
+                linkConfirm.open();
+            } else if (text !== "") {
+                page.notice = text;
+            }
+        }
         function onDraftReady(text) {
             if (input.text === "" && page.editing === null)
                 page.setInput(text);
@@ -1164,6 +1173,10 @@ Item {
             required property bool lottie
             required property bool edited
             required property string link
+            required property string poll
+            required property string buttons
+            readonly property var pollInfo: poll !== "" ? JSON.parse(poll) : null
+            readonly property var buttonRows: buttons !== "" ? JSON.parse(buttons) : []
             readonly property var linkInfo: link !== "" ? JSON.parse(link) : null
             readonly property var replyInfo: reply !== "" ? JSON.parse(reply) : null
             readonly property var reactionList: reactions !== "" ? JSON.parse(reactions) : []
@@ -1369,6 +1382,8 @@ Item {
                                                    reactionFlow.visible ? reactionMeasure.implicitWidth : 0,
                                                    meta.implicitWidth, mediaView.visible ? mediaView.implicitWidth : 0,
                                                    linkCard.visible ? 300 : 0,
+                                                   pollCard.visible ? 320 : 0,
+                                                   botButtons.visible ? botButtons.wanted : 0,
                                                    albumView.visible ? albumView.implicitWidth : 0) + 24)
                 height: content.y + content.height + (bottomEdge ? 0 : 8)
                 radius: 14
@@ -1535,7 +1550,7 @@ Item {
                         id: body
 
                         // With media the text is a caption (stickers: just the emoji).
-                        visible: bubbleRow.hasMedia ? bubbleRow.text !== "" && !bubbleRow.bare : true
+                        visible: bubbleRow.hasMedia ? bubbleRow.text !== "" && !bubbleRow.bare : bubbleRow.pollInfo === null
                         width: parent.width
                         readOnly: true
                         selectByMouse: true
@@ -1638,6 +1653,209 @@ Item {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: page.linkActivated(linkCard.info.url)
+                        }
+                    }
+                    // A poll: answers to pick, then how the votes went.
+                    Column {
+                        id: pollCard
+
+                        readonly property var info: bubbleRow.pollInfo
+                        readonly property bool voted: info !== null && info.options.some(o => o.chosen)
+                        // Results once voted or closed; until then the answers are buttons.
+                        readonly property bool results: info !== null && (voted || info.closed)
+                        // Multiple answers are ticked first, then sent with "Vote".
+                        property var ticked: []
+
+                        visible: info !== null
+                        width: parent.width
+                        spacing: 6
+
+                        Text {
+                            width: parent.width
+                            color: page.theme.fg
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                            text: bubbleRow.text
+                        }
+                        Text {
+                            color: page.theme.muted
+                            font.pixelSize: 12
+                            text: pollCard.info === null ? ""
+                                  : pollCard.info.closed ? qsTr("Final results")
+                                  : (pollCard.info.anonymous ? (pollCard.info.quiz ? qsTr("Anonymous quiz") : qsTr("Anonymous poll"))
+                                                             : (pollCard.info.quiz ? qsTr("Quiz") : qsTr("Poll")))
+                        }
+                        Repeater {
+                            model: pollCard.info !== null ? pollCard.info.options : []
+
+                            Item {
+                                id: option
+
+                                required property var modelData
+                                required property int index
+                                readonly property bool isRight: pollCard.info.quiz && pollCard.info.correct === index
+                                readonly property bool isTicked: pollCard.ticked.includes(index)
+
+                                width: pollCard.width
+                                height: Math.max(optionText.implicitHeight, 20) + (pollCard.results ? 10 : 4)
+
+                                // Left: a circle to pick, or the share in per cent.
+                                Text {
+                                    anchors { left: parent.left; top: parent.top }
+                                    width: 38
+                                    visible: pollCard.results
+                                    color: page.theme.fg
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    text: option.modelData.percent + "%"
+                                }
+                                Rectangle {
+                                    anchors { left: parent.left; leftMargin: 2; top: parent.top; topMargin: 1 }
+                                    visible: !pollCard.results
+                                    width: 18
+                                    height: 18
+                                    radius: pollCard.info.multiple ? 4 : 9
+                                    color: option.isTicked ? page.theme.accent : "transparent"
+                                    border.width: 1.5
+                                    border.color: option.isTicked ? page.theme.accent : page.theme.muted
+                                }
+                                Text {
+                                    id: optionText
+
+                                    anchors { left: parent.left; leftMargin: pollCard.results ? 42 : 28; right: parent.right; top: parent.top }
+                                    color: page.theme.fg
+                                    wrapMode: Text.Wrap
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 14
+                                    text: option.modelData.text + (option.modelData.chosen ? "  ✓" : "")
+                                         + (pollCard.results && option.isRight ? "  ✅" : "")
+                                }
+                                // The share as a bar under the answer.
+                                Rectangle {
+                                    anchors { left: optionText.left; bottom: parent.bottom; bottomMargin: 2 }
+                                    visible: pollCard.results
+                                    width: Math.max(4, (option.width - 42) * option.modelData.percent / 100)
+                                    height: 4
+                                    radius: 2
+                                    color: pollCard.info.quiz && option.modelData.chosen && !option.isRight ? page.theme.danger : page.theme.accent
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !pollCard.results && !page.selecting
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: {
+                                        if (pollCard.info.multiple) {
+                                            const next = pollCard.ticked.filter(i => i !== option.index);
+                                            if (!option.isTicked)
+                                                next.push(option.index);
+                                            pollCard.ticked = next;
+                                        } else {
+                                            messages.vote(bubbleRow.captionId, String(option.index));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Item {
+                            width: parent.width
+                            height: 22
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: page.theme.muted
+                                font.pixelSize: 12
+                                text: pollCard.info === null ? "" : pollCard.info.total === 0 ? qsTr("No votes yet")
+                                      : qsTr("%n vote(s)", "", pollCard.info.total)
+                            }
+                            Text {
+                                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                readonly property string action: pollCard.info === null || pollCard.info.closed ? ""
+                                    : pollCard.voted && !pollCard.info.quiz ? "retract"
+                                    : !pollCard.results && pollCard.info.multiple && pollCard.ticked.length > 0 ? "vote" : ""
+                                visible: action !== ""
+                                color: page.theme.accent
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                text: action === "retract" ? qsTr("Retract vote") : qsTr("Vote")
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    anchors.margins: -6
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (parent.action === "retract") {
+                                            messages.vote(bubbleRow.captionId, "");
+                                        } else {
+                                            messages.vote(bubbleRow.captionId, pollCard.ticked.join(","));
+                                        }
+                                        pollCard.ticked = [];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // A bot's buttons: rows sharing the bubble's width.
+                    Column {
+                        id: botButtons
+
+                        visible: bubbleRow.buttonRows.length > 0
+                        width: parent.width
+                        spacing: 4
+                        readonly property real wanted: Math.min(bubble.maxWidth - 24, Math.max(...bubbleRow.buttonRows.map(row => row.length * 120), 0))
+
+                        Repeater {
+                            model: bubbleRow.buttonRows
+
+                            Row {
+                                id: buttonRow
+
+                                required property var modelData
+
+                                spacing: 4
+
+                                Repeater {
+                                    model: buttonRow.modelData
+
+                                    Button {
+                                        id: botButton
+
+                                        required property var modelData
+
+                                        width: (botButtons.width - (buttonRow.modelData.length - 1) * 4) / buttonRow.modelData.length
+                                        height: 34
+                                        enabled: modelData.kind !== "other"
+                                        ToolTip.visible: hovered && modelData.kind === "url"
+                                        ToolTip.text: modelData.value
+                                        onClicked: {
+                                            if (modelData.kind === "callback") {
+                                                messages.pressButton(bubbleRow.captionId, modelData.value);
+                                            } else if (modelData.kind === "url") {
+                                                linkConfirm.address = modelData.value;
+                                                linkConfirm.open();
+                                            } else if (modelData.kind === "copy") {
+                                                clipboard.copyText(modelData.value);
+                                            }
+                                        }
+
+                                        contentItem: Text {
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideRight
+                                            color: botButton.enabled ? page.theme.accent : page.theme.muted
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            text: botButton.modelData.text + (botButton.modelData.kind === "url" ? " ↗" : "")
+                                        }
+                                        background: Rectangle {
+                                            radius: 8
+                                            color: botButton.hovered ? page.theme.surfaceHover
+                                                                     : Qt.rgba(page.theme.accent.r, page.theme.accent.g, page.theme.accent.b, 0.10)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     // Reactions: the user's own ones filled; a click puts or takes one back.
@@ -1866,11 +2084,77 @@ Item {
         TapHandler { onTapped: page.notice = "" }
     }
 
+    // A bot's keyboard: each button sends its text. The button in the field
+    // hides and shows it.
+    readonly property var keyboardRows: messages.keyboard !== "" ? JSON.parse(messages.keyboard) : []
+    property bool keyboardShown: true
+    Rectangle {
+        id: botKeyboard
+
+        anchors { left: parent.left; right: parent.right; bottom: composer.top }
+        visible: page.keyboardRows.length > 0 && page.keyboardShown && page.canWrite && page.editing === null
+        height: visible ? Math.min(keyboardColumn.implicitHeight + 12, 200) : 0
+        color: page.theme.bg
+
+        Flickable {
+            anchors.fill: parent
+            anchors.margins: 6
+            clip: true
+            contentHeight: keyboardColumn.implicitHeight
+
+            Column {
+                id: keyboardColumn
+
+                width: parent.width
+                spacing: 4
+
+                Repeater {
+                    model: page.keyboardRows
+
+                    Row {
+                        id: keyRow
+
+                        required property var modelData
+
+                        spacing: 4
+
+                        Repeater {
+                            model: keyRow.modelData
+
+                            Button {
+                                id: keyButton
+
+                                required property string modelData
+
+                                width: (keyboardColumn.width - (keyRow.modelData.length - 1) * 4) / keyRow.modelData.length
+                                height: 38
+                                onClicked: messages.send(modelData, 0)
+
+                                contentItem: Text {
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                    color: page.theme.fg
+                                    font.pixelSize: 14
+                                    text: keyButton.modelData
+                                }
+                                background: Rectangle {
+                                    radius: 8
+                                    color: keyButton.hovered ? page.theme.surfaceHover : page.theme.surface
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Above the field while answering a message.
     Rectangle {
         id: replyBar
 
-        anchors { left: parent.left; right: parent.right; bottom: composer.top }
+        anchors { left: parent.left; right: parent.right; bottom: botKeyboard.top }
         height: (page.replyTo !== null || page.editing !== null) && page.canWrite ? 48 : 0
         visible: height > 0
         color: page.theme.bg
@@ -2020,8 +2304,8 @@ Item {
                 selectedTextColor: page.theme.accentText
                 font.pixelSize: 15
                 leftPadding: 14
-                // Room for the emoji / sticker button.
-                rightPadding: 44
+                // Room for the emoji / sticker button (and the bot keyboard's).
+                rightPadding: keyboardButton.visible ? 80 : 44
                 topPadding: 10
                 bottomPadding: 10
 
@@ -2160,6 +2444,31 @@ Item {
             background: Rectangle {
                 radius: 20
                 color: attachButton.hovered ? page.theme.surfaceHover : "transparent"
+            }
+        }
+
+        ToolButton {
+            id: keyboardButton
+
+            anchors { right: pickerButton.left; bottom: inputScroll.bottom; bottomMargin: 2 }
+            visible: page.keyboardRows.length > 0 && page.canWrite && page.editing === null
+            width: 36
+            height: 36
+            Accessible.name: page.keyboardShown ? qsTr("Hide the bot's keyboard") : qsTr("Show the bot's keyboard")
+            ToolTip.visible: hovered
+            ToolTip.text: Accessible.name
+            onClicked: page.keyboardShown = !page.keyboardShown
+
+            contentItem: Item {
+                Icon {
+                    anchors.centerIn: parent
+                    name: "keyboard"
+                    color: page.keyboardShown ? page.theme.accent : page.theme.muted
+                }
+            }
+            background: Rectangle {
+                radius: 18
+                color: keyboardButton.hovered ? page.theme.surfaceHover : "transparent"
             }
         }
 

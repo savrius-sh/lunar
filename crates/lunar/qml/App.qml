@@ -86,6 +86,7 @@ Item {
         case "animation": return withText("GIF");
         case "audio": return "🎵 " + (text !== "" ? text : qsTr("Audio"));
         case "videonote": return "📹 " + qsTr("Video message");
+        case "poll": return "📊 " + text;
         default: return qsTr("Message");
         }
     }

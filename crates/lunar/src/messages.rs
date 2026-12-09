@@ -60,6 +60,8 @@ pub mod qobject {
         #[qproperty(QString, pinned, READ, NOTIFY)]
         /// Unread messages that mention the user.
         #[qproperty(i32, mentions, READ, NOTIFY)]
+        /// A bot's keyboard for the field: JSON rows of button texts; "" for none.
+        #[qproperty(QString, keyboard, READ, NOTIFY)]
         /// Members for the "@" being typed, as JSON [{id, name, username}].
         #[qproperty(QString, members, READ, NOTIFY)]
         /// The sticker picker's tabs as JSON [{id, title, imageId, imagePath}]:
@@ -101,6 +103,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openTopic"]
         fn open_topic(self: Pin<&mut MessageModel>, topic_id: i32);
+        /// Votes for the options given as "0,2"; "" takes the vote back.
+        #[qinvokable]
+        fn vote(self: Pin<&mut MessageModel>, message_id: i64, options: &QString);
+        /// Presses a bot's callback button; `botAnswer` may follow.
+        #[qinvokable]
+        #[cxx_name = "pressButton"]
+        fn press_button(self: Pin<&mut MessageModel>, message_id: i64, data: &QString);
         /// Goes to the oldest unread mention.
         #[qinvokable]
         #[cxx_name = "nextMention"]
@@ -269,6 +278,10 @@ pub mod qobject {
         #[cxx_name = "draftReady"]
         fn draft_ready(self: Pin<&mut MessageModel>, text: &QString);
         /// After `loadEditText()`: the message's text as markdown.
+        /// A bot answered a pressed button: a note (`alert`: one to confirm) or a link.
+        #[qsignal]
+        #[cxx_name = "botAnswer"]
+        fn bot_answer(self: Pin<&mut MessageModel>, text: &QString, alert: bool, url: &QString);
         #[qsignal]
         #[cxx_name = "editTextReady"]
         fn edit_text_ready(self: Pin<&mut MessageModel>, message_id: i64, text: &QString);
@@ -383,6 +396,12 @@ const ROLE_EDITED: i32 = 290;
 /// A link's preview card as JSON {url, site, title, description, photoId,
 /// photoPath, mini}; "" for none.
 const ROLE_LINK: i32 = 291;
+/// A poll as JSON {options: [{text, voters, percent, chosen}], total, anonymous,
+/// multiple, quiz, correct, closed}; "" for none.
+const ROLE_POLL: i32 = 292;
+/// A bot's buttons as JSON rows [[{text, kind, value}]], kind "callback", "url",
+/// "copy" or "other"; "" for none.
+const ROLE_BUTTONS: i32 = 293;
 
 const MEDIA_ROLES: [(i32, &str); 13] = [
     (ROLE_FILE_ID, "fileId"),
@@ -449,6 +468,7 @@ pub struct MessageModelRust {
     pinned: QString,
     picker_tabs: QString,
     mentions: i32,
+    keyboard: QString,
     members: QString,
     member_query: Option<String>,
     picker_items: QString,
@@ -490,6 +510,19 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn vote(self: Pin<&mut Self>, message_id: i64, options: &QString) {
+        let options: Vec<i32> = options.to_string().split(',').filter_map(|o| o.trim().parse().ok()).collect();
+        if let Some(chat) = &self.chat {
+            chat.vote(message_id, options);
+        }
+    }
+
+    fn press_button(self: Pin<&mut Self>, message_id: i64, data: &QString) {
+        if let Some(chat) = &self.chat {
+            chat.press_button(message_id, data.to_string());
+        }
     }
 
     fn next_mention(self: Pin<&mut Self>) {
@@ -699,6 +732,10 @@ impl qobject::MessageModel {
         self.as_mut().rust_mut().typing_sent = None;
         self.as_mut().publish_typing();
         self.as_mut().put_mentions(0);
+        if !self.keyboard.is_empty() {
+            self.as_mut().rust_mut().keyboard = QString::default();
+            self.as_mut().keyboard_changed();
+        }
         self.as_mut().rust_mut().member_query = None;
         self.as_mut().put_members(QString::default());
         self.as_mut().set_complete(false);
@@ -729,6 +766,7 @@ impl qobject::MessageModel {
         // `Opened` decides where to start.
         if let Some(chat) = &self.chat {
             chat.load_pinned();
+            chat.load_keyboard();
             if message_id != 0 {
                 chat.load_around(message_id);
             } else {
@@ -1033,15 +1071,39 @@ impl qobject::MessageModel {
                     self.replace_item(at, message);
                 }
             }
-            ChatEvent::Edited { id, kind, text, html, media, link } => {
+            ChatEvent::Edited { id, kind, text, html, media, link, poll } => {
                 if let Some(at) = self.find(id) {
                     let mut message = self.rows[at.0].items[at.1].clone();
                     message.link = link;
+                    message.poll = poll;
                     message.kind = kind;
                     message.text = text;
                     message.html = html;
                     message.media = media;
                     self.replace_item(at, message);
+                }
+            }
+            ChatEvent::Buttons { id, buttons } => {
+                if let Some(at) = self.find(id) {
+                    let mut message = self.rows[at.0].items[at.1].clone();
+                    message.buttons = buttons;
+                    self.replace_item(at, message);
+                }
+            }
+            ChatEvent::BotAnswer { text, alert, url } => {
+                self.as_mut().bot_answer(&QString::from(&text), alert, &QString::from(&url));
+            }
+            ChatEvent::Keyboard(rows) => {
+                let json = if rows.is_empty() { String::new() } else { serde_json::json!(rows).to_string() };
+                let json = QString::from(&json);
+                if self.keyboard != json {
+                    self.as_mut().rust_mut().keyboard = json;
+                    self.as_mut().keyboard_changed();
+                }
+            }
+            ChatEvent::KeyboardChanged => {
+                if let Some(chat) = &self.chat {
+                    chat.load_keyboard();
                 }
             }
             ChatEvent::MarkedEdited(id) => {
@@ -1467,6 +1529,46 @@ impl qobject::MessageModel {
             ROLE_FORWARD => QVariant::from(&QString::from(&group.caption().forward_from)),
             ROLE_LOTTIE => QVariant::from(&row.media.as_ref().is_some_and(|m| m.lottie)),
             ROLE_EDITED => QVariant::from(&group.items.iter().any(|m| m.edited)),
+            ROLE_POLL => {
+                let json = group.caption().poll.as_ref().map(|p| {
+                    let options: Vec<serde_json::Value> = p
+                        .options
+                        .iter()
+                        .map(|o| serde_json::json!({ "text": o.text, "voters": o.voters, "percent": o.percent, "chosen": o.chosen }))
+                        .collect();
+                    serde_json::json!({
+                        "options": options, "total": p.total_voters, "anonymous": p.anonymous, "multiple": p.multiple,
+                        "quiz": p.quiz, "correct": p.correct, "closed": p.closed,
+                    })
+                    .to_string()
+                });
+                QVariant::from(&QString::from(&json.unwrap_or_default()))
+            }
+            ROLE_BUTTONS => {
+                let buttons = &group.caption().buttons;
+                let json = if buttons.is_empty() {
+                    String::new()
+                } else {
+                    let rows: Vec<Vec<serde_json::Value>> = buttons
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(|b| {
+                                    let (text, kind, value) = match b {
+                                        tg::BotButton::Callback { text, data } => (text, "callback", data.as_str()),
+                                        tg::BotButton::Url { text, url } => (text, "url", url.as_str()),
+                                        tg::BotButton::CopyText { text, copy } => (text, "copy", copy.as_str()),
+                                        tg::BotButton::Other { text } => (text, "other", ""),
+                                    };
+                                    serde_json::json!({ "text": text, "kind": kind, "value": value })
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    serde_json::json!(rows).to_string()
+                };
+                QVariant::from(&QString::from(&json))
+            }
             ROLE_LINK => {
                 let json = group.caption().link.as_ref().map(|l| {
                     serde_json::json!({
@@ -1517,6 +1619,8 @@ impl qobject::MessageModel {
         roles.insert(ROLE_LOTTIE, QByteArray::from("lottie"));
         roles.insert(ROLE_EDITED, QByteArray::from("edited"));
         roles.insert(ROLE_LINK, QByteArray::from("link"));
+        roles.insert(ROLE_POLL, QByteArray::from("poll"));
+        roles.insert(ROLE_BUTTONS, QByteArray::from("buttons"));
         roles.insert(ROLE_DATE, QByteArray::from("date"));
         roles.insert(ROLE_OUTGOING, QByteArray::from("isOutgoing"));
         roles.insert(ROLE_SENDER_ID, QByteArray::from("senderId"));

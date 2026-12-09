@@ -63,6 +63,7 @@ Item {
         close: "M6 6 L18 18 M18 6 L6 18",
         plus: "M12 5 V19 M5 12 H19",
         reply: "M10 6 L4 12 L10 18 M4 12 H14 A6 6 0 0 1 20 18 V19",
+        keyboard: "M3 6 H21 V18 H3 Z M7 10 H7.01 M11 10 H11.01 M15 10 H15.01 M7 14 H17",
         edit: "M4 20 H8 L19 9 L15 5 L4 16 Z M13 7 L17 11",
         external: "M14 4 H20 V10 M20 4 L11 13 M18 14 V19 A1 1 0 0 1 17 20 H5 A1 1 0 0 1 4 19 V7 A1 1 0 0 1 5 6 H10"
     })

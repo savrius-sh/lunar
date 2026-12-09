@@ -80,6 +80,8 @@ pub enum MessageKind {
     Animation,
     Audio,
     VideoNote,
+    /// The question is the text; the rest is `MessageRow::poll`.
+    Poll,
     Other,
     /// Only for reply quotes: the message answered is gone.
     Deleted,
@@ -97,6 +99,7 @@ impl MessageKind {
             MessageKind::Animation => "animation",
             MessageKind::Audio => "audio",
             MessageKind::VideoNote => "videonote",
+            MessageKind::Poll => "poll",
             MessageKind::Other => "other",
             MessageKind::Deleted => "deleted",
         }
@@ -1308,6 +1311,9 @@ pub struct MessageRow {
     pub edited: bool,
     /// The card for a link in the text, if Telegram made one.
     pub link: Option<LinkCard>,
+    pub poll: Option<PollInfo>,
+    /// A bot's buttons under the message, row by row.
+    pub buttons: Vec<Vec<BotButton>>,
 }
 
 /// The message another one answers, as the quote above the answer shows it.
@@ -1785,7 +1791,15 @@ pub enum ChatEvent {
     Added(MessageRow),
     /// A pending message got its server id (or failed).
     Replaced { old_id: i64, message: MessageRow },
-    Edited { id: i64, kind: MessageKind, text: String, html: String, media: Option<Media>, link: Option<LinkCard> },
+    Edited { id: i64, kind: MessageKind, text: String, html: String, media: Option<Media>, link: Option<LinkCard>, poll: Option<PollInfo> },
+    /// A bot changed the buttons under its message.
+    Buttons { id: i64, buttons: Vec<Vec<BotButton>> },
+    /// A bot's answer to a pressed button: a note to show, or a link to open.
+    BotAnswer { text: String, alert: bool, url: String },
+    /// The bot's own keyboard for the field, rows of button texts; empty: none.
+    Keyboard(Vec<Vec<String>>),
+    /// The bot's keyboard changed (`ChatHandle::load_keyboard`).
+    KeyboardChanged,
     /// The other side read our messages up to this one.
     ReadOutbox(i64),
     /// A file changed (download progress, finished). Rows holding it update.
@@ -1796,6 +1810,88 @@ pub enum ChatEvent {
     /// A topic was renamed, closed, read…: the list is out of date.
     TopicsChanged,
     Error(String),
+}
+
+/// A poll: its answers with their votes, and how it may be answered.
+#[derive(Clone, Debug, Default)]
+pub struct PollInfo {
+    pub options: Vec<PollChoice>,
+    pub total_voters: i32,
+    pub anonymous: bool,
+    pub multiple: bool,
+    pub quiz: bool,
+    /// Quizzes: the right answer once it is known, else -1.
+    pub correct: i32,
+    pub closed: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PollChoice {
+    pub text: String,
+    pub voters: i32,
+    pub percent: i32,
+    pub chosen: bool,
+}
+
+fn poll_info(content: &MessageContent) -> Option<PollInfo> {
+    let MessageContent::MessagePoll(m) = content else { return None };
+    let poll = &m.poll;
+    let (multiple, quiz, correct) = match &poll.r#type {
+        tdlib_rs::enums::PollType::Regular(t) => (t.allow_multiple_answers, false, -1),
+        tdlib_rs::enums::PollType::Quiz(t) => (false, true, t.correct_option_id),
+    };
+    Some(PollInfo {
+        options: poll
+            .options
+            .iter()
+            .map(|o| PollChoice { text: o.text.text.clone(), voters: o.voter_count, percent: o.vote_percentage, chosen: o.is_chosen })
+            .collect(),
+        total_voters: poll.total_voter_count,
+        anonymous: poll.is_anonymous,
+        multiple,
+        quiz,
+        correct,
+        closed: poll.is_closed,
+    })
+}
+
+/// A button a bot put under its message.
+#[derive(Clone, Debug)]
+pub enum BotButton {
+    /// Asks the bot (`ChatHandle::press_button`) with this data.
+    Callback { text: String, data: String },
+    Url { text: String, url: String },
+    CopyText { text: String, copy: String },
+    /// One Lunar cannot use (games, payments, web apps…).
+    Other { text: String },
+}
+
+fn bot_buttons(markup: &Option<tdlib_rs::enums::ReplyMarkup>) -> Vec<Vec<BotButton>> {
+    use tdlib_rs::enums::InlineKeyboardButtonType as T;
+    let Some(tdlib_rs::enums::ReplyMarkup::InlineKeyboard(k)) = markup else { return Vec::new() };
+    k.rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|b| {
+                    let text = b.text.clone();
+                    match &b.r#type {
+                        T::Callback(c) => BotButton::Callback { text, data: c.data.clone() },
+                        T::Url(u) => BotButton::Url { text, url: u.url.clone() },
+                        T::LoginUrl(u) => BotButton::Url { text, url: u.url.clone() },
+                        T::CopyText(c) => BotButton::CopyText { text, copy: c.text.clone() },
+                        _ => BotButton::Other { text },
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The keyboard a bot shows instead of the usual one: each button sends its text.
+fn reply_keyboard(markup: &Option<tdlib_rs::enums::ReplyMarkup>) -> Option<Vec<Vec<String>>> {
+    let Some(tdlib_rs::enums::ReplyMarkup::ShowKeyboard(k)) = markup else { return None };
+    Some(k.rows.iter().map(|row| row.iter().map(|b| b.text.clone()).collect()).collect())
 }
 
 /// A link's preview card: the page's site, title, text and a small picture.
@@ -2032,6 +2128,12 @@ enum ChatCommand {
     LoadPickerTabs,
     /// Answered by `ChatEvent::MentionAt`.
     NextMention,
+    /// Votes in a poll; no options takes the vote back.
+    Vote { id: i64, options: Vec<i32> },
+    /// A bot button's data; answered by `ChatEvent::BotAnswer`.
+    PressButton { id: i64, data: String },
+    /// Answered by `ChatEvent::Keyboard`.
+    LoadKeyboard,
     /// Answered by `ChatEvent::Members`.
     SearchMembers(String),
     /// Answered by `ChatEvent::PickerItems`.
@@ -2164,6 +2266,8 @@ impl Shared {
             forward_from: message.forward_info.as_ref().map(|f| self.origin_name(&f.origin)).unwrap_or_default(),
             edited: message.edit_date > 0,
             link: link_card(&message.content),
+            poll: poll_info(&message.content),
+            buttons: bot_buttons(&message.reply_markup),
             state: match message.sending_state {
                 None => SendState::Sent,
                 Some(MessageSendingState::Pending(_)) => SendState::Pending,
@@ -2374,6 +2478,20 @@ impl ChatHandle {
     /// Starts downloading a file; progress comes as `ChatEvent::File`.
     pub fn download(&self, file_id: i32) {
         self.request(ChatCommand::Download(file_id));
+    }
+
+    pub fn vote(&self, message_id: i64, options: Vec<i32>) {
+        self.request(ChatCommand::Vote { id: message_id, options });
+    }
+
+    /// Presses a bot's callback button; answered by `ChatEvent::BotAnswer`.
+    pub fn press_button(&self, message_id: i64, data: String) {
+        self.request(ChatCommand::PressButton { id: message_id, data });
+    }
+
+    /// The bot's keyboard for the field; answered by `ChatEvent::Keyboard`.
+    pub fn load_keyboard(&self) {
+        self.request(ChatCommand::LoadKeyboard);
     }
 
     /// Finds the oldest unread mention; answered by `ChatEvent::MentionAt`.
@@ -2595,6 +2713,13 @@ async fn handle_updates(
                 chats.entry(u.chat_id).or_default().avatar = avatar;
                 Some(u.chat_id)
             }
+            // The bot's keyboard is asked for again (`LoadKeyboard`).
+            Update::ChatReplyMarkup(u) => {
+                if let Some(listener) = shared.listener(u.chat_id) {
+                    listener(ChatEvent::KeyboardChanged);
+                }
+                None
+            }
             Update::ChatUnreadMentionCount(u) => {
                 if let Some(listener) = shared.listener(u.chat_id) {
                     listener(ChatEvent::Mentions(u.unread_mention_count));
@@ -2792,6 +2917,7 @@ async fn handle_updates(
             Update::MessageEdited(u) => {
                 if let Some(listener) = shared.listener(u.chat_id) {
                     listener(ChatEvent::MarkedEdited(u.message_id));
+                    listener(ChatEvent::Buttons { id: u.message_id, buttons: bot_buttons(&u.reply_markup) });
                 }
                 None
             }
@@ -2818,7 +2944,8 @@ async fn handle_updates(
                     let (kind, text, media) = content(&u.new_content);
                     let html = content_html(&u.new_content);
                     let link = link_card(&u.new_content);
-                    listener(ChatEvent::Edited { id: u.message_id, kind, text, html, media, link });
+                    let poll = poll_info(&u.new_content);
+                    listener(ChatEvent::Edited { id: u.message_id, kind, text, html, media, link, poll });
                 }
                 None
             }
@@ -3720,6 +3847,29 @@ async fn run_chat_command(
         ChatCommand::Seen(ids) => {
             let source = Some(history_source(topic));
             functions::view_messages(chat_id, ids, source, false, client_id).await
+        }
+        ChatCommand::Vote { id, options } => functions::set_poll_answer(chat_id, id, options, client_id).await,
+        ChatCommand::PressButton { id, data } => {
+            let payload = tdlib_rs::enums::CallbackQueryPayload::Data(types::CallbackQueryPayloadData { data });
+            let tdlib_rs::enums::CallbackQueryAnswer::CallbackQueryAnswer(answer) =
+                functions::get_callback_query_answer(chat_id, id, payload, client_id).await?;
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::BotAnswer { text: answer.text, alert: answer.show_alert, url: answer.url });
+            }
+            Ok(())
+        }
+        ChatCommand::LoadKeyboard => {
+            let tdlib_rs::enums::Chat::Chat(chat) = functions::get_chat(chat_id, client_id).await?;
+            let mut rows = Vec::new();
+            if chat.reply_markup_message_id != 0 {
+                if let Ok(tdlib_rs::enums::Message::Message(m)) = functions::get_message(chat_id, chat.reply_markup_message_id, client_id).await {
+                    rows = reply_keyboard(&m.reply_markup).unwrap_or_default();
+                }
+            }
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::Keyboard(rows));
+            }
+            Ok(())
         }
         ChatCommand::NextMention => {
             let filter = Some(tdlib_rs::enums::SearchMessagesFilter::UnreadMention);
@@ -4661,6 +4811,7 @@ fn content(content: &MessageContent) -> (MessageKind, String, Option<Media>) {
             };
             (MessageKind::Sticker, st.emoji.clone(), Some(media))
         }
+        MessageContent::MessagePoll(m) => (MessageKind::Poll, m.poll.question.text.clone(), None),
         _ => (MessageKind::Other, String::new(), None),
     }
 }
