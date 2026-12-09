@@ -157,6 +157,8 @@ Item {
             property bool openChatSaved: false
             // A message to show in the open chat (picked in search); 0 for none.
             property real openChatMessageId: 0
+            // Its forum topic, when the message is in one.
+            property int openChatTopicId: 0
             // The side menu section open in a modal window: "settings", "contacts",
             // "profile", "calls"; "" for none.
             property string section: ""
@@ -166,10 +168,11 @@ Item {
             readonly property bool wide: width >= 720
             readonly property bool rightShown: openChatId !== 0
 
-            function openChat(chatId, title, avatarPath, avatarMini, saved, messageId) {
+            function openChat(chatId, title, avatarPath, avatarMini, saved, messageId, topicId) {
                 section = "";
                 // Reset first, so picking the same message again still moves there.
                 openChatMessageId = 0;
+                openChatTopicId = topicId || 0;
                 openChatTitle = title;
                 openChatAvatarPath = avatarPath || "";
                 openChatAvatarMini = avatarMini || "";
@@ -228,7 +231,7 @@ Item {
                 client: app.client
                 theme: app
                 selectedChatId: homeView.openChatId
-                onChatOpened: (chatId, title, avatarPath, avatarMini, messageId) => homeView.openChat(chatId, title, avatarPath, avatarMini, false, messageId)
+                onChatOpened: (chatId, title, avatarPath, avatarMini, messageId, topicId) => homeView.openChat(chatId, title, avatarPath, avatarMini, false, messageId, topicId)
                 onMenuRequested: menu.open()
             }
 
@@ -262,6 +265,7 @@ Item {
                         theme: app
                         chatId: homeView.openChatId
                         focusMessageId: homeView.openChatMessageId
+                        focusTopicId: homeView.openChatTopicId
                         title: homeView.openChatTitle
                         avatarPath: homeView.openChatAvatarPath
                         avatarMini: homeView.openChatAvatarMini

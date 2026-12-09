@@ -4,6 +4,7 @@ mod bridge;
 mod desktop;
 mod dev;
 mod messages;
+mod qttranslations;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
@@ -31,7 +32,8 @@ fn main() {
     desktop::install_entry();
     let mut engine = QQmlApplicationEngine::new();
 
-    if let Some(engine) = engine.as_mut() {
+    if let Some(mut engine) = engine.as_mut() {
+        qttranslations::follow(engine.as_mut());
         engine.load(&QUrl::from("qrc:/qt/qml/lunar/qml/Main.qml"));
     }
     if let Some(app) = app.as_mut() {

@@ -575,6 +575,10 @@ async fn search(shared: &Arc<Shared>, client_id: i32, query: String) -> Result<S
                 kind: content(&message.content).0,
                 text: preview(&message),
                 date: message.date as i64,
+                topic: match &message.topic_id {
+                    Some(tdlib_rs::enums::MessageTopic::Forum(f)) => f.forum_topic_id,
+                    _ => 0,
+                },
             });
         }
     }
@@ -899,6 +903,8 @@ pub struct FoundMessage {
     pub kind: MessageKind,
     pub text: String,
     pub date: i64,
+    /// The forum topic it is in; 0 outside forums.
+    pub topic: i32,
 }
 
 /// What search found for one query.
@@ -1741,8 +1747,12 @@ pub enum ChatEvent {
     PinsChanged,
     /// How many messages mention the user and are still unread.
     Mentions(i32),
-    /// The oldest unread mention (`ChatHandle::next_mention`): open the history there.
-    MentionAt(i64),
+    /// Open the history at this message: the oldest unread mention
+    /// (`ChatHandle::next_mention`) or the first of a day (`jump_to_date`).
+    JumpTo(i64),
+    /// Messages matching a search in this chat, newest first, and how many
+    /// there are in all (`ChatHandle::search`).
+    Found { query: String, ids: Vec<i64>, total: i32 },
     /// Members matching what follows an "@" (`ChatHandle::search_members`).
     Members { query: String, members: Vec<MemberHint> },
     /// The picker's tabs: recent stickers, saved GIFs, then installed sets.
@@ -2126,8 +2136,12 @@ enum ChatCommand {
     LoadPinned,
     /// Answered by `ChatEvent::PickerTabs`.
     LoadPickerTabs,
-    /// Answered by `ChatEvent::MentionAt`.
+    /// Answered by `ChatEvent::JumpTo`.
     NextMention,
+    /// Answered by `ChatEvent::Found`.
+    Search(String),
+    /// A unix time; answered by `ChatEvent::JumpTo`.
+    JumpToDate(i32),
     /// Votes in a poll; no options takes the vote back.
     Vote { id: i64, options: Vec<i32> },
     /// A bot button's data; answered by `ChatEvent::BotAnswer`.
@@ -2494,7 +2508,17 @@ impl ChatHandle {
         self.request(ChatCommand::LoadKeyboard);
     }
 
-    /// Finds the oldest unread mention; answered by `ChatEvent::MentionAt`.
+    /// Messages containing `query`; answered by `ChatEvent::Found`.
+    pub fn search(&self, query: String) {
+        self.request(ChatCommand::Search(query));
+    }
+
+    /// The first message at or after a time; answered by `ChatEvent::JumpTo`.
+    pub fn jump_to_date(&self, unix: i32) {
+        self.request(ChatCommand::JumpToDate(unix));
+    }
+
+    /// Finds the oldest unread mention; answered by `ChatEvent::JumpTo`.
     pub fn next_mention(&self) {
         self.request(ChatCommand::NextMention);
     }
@@ -3871,6 +3895,31 @@ async fn run_chat_command(
             }
             Ok(())
         }
+        ChatCommand::Search(query) => {
+            let found = functions::search_chat_messages(chat_id, topic_input(topic), query.clone(), None, 0, 0, 100, None, client_id).await?;
+            let tdlib_rs::enums::FoundChatMessages::FoundChatMessages(found) = found;
+            let ids = found.messages.iter().map(|m| m.id).collect();
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::Found { query, ids, total: found.total_count });
+            }
+            Ok(())
+        }
+        ChatCommand::JumpToDate(unix) => {
+            // TDLib gives the last message before the time: the day starts after it.
+            let tdlib_rs::enums::Message::Message(before) = functions::get_chat_message_by_date(chat_id, unix, client_id).await?;
+            let mut target = before.id;
+            let page = functions::get_chat_history(chat_id, before.id, -10, 11, false, client_id).await;
+            if let Ok(tdlib_rs::enums::Messages::Messages(page)) = page {
+                // Newest first: the oldest one sent at or after the time.
+                if let Some(first) = page.messages.iter().flatten().filter(|m| m.date >= unix).min_by_key(|m| m.date) {
+                    target = first.id;
+                }
+            }
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::JumpTo(target));
+            }
+            Ok(())
+        }
         ChatCommand::NextMention => {
             let filter = Some(tdlib_rs::enums::SearchMessagesFilter::UnreadMention);
             let found = functions::search_chat_messages(chat_id, topic_input(topic), String::new(), None, 0, 0, 100, filter, client_id).await?;
@@ -3878,7 +3927,7 @@ async fn run_chat_command(
             // Newest first: the last one is the oldest, read first as in Telegram.
             if let Some(oldest) = found.messages.last() {
                 if let Some(listener) = shared.topic_listener(chat_id, topic) {
-                    listener(ChatEvent::MentionAt(oldest.id));
+                    listener(ChatEvent::JumpTo(oldest.id));
                 }
             }
             Ok(())

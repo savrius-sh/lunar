@@ -1313,6 +1313,7 @@ fn search_json(results: &SearchResults) -> String {
                 "kind": m.kind.as_str(),
                 "text": m.text,
                 "date": m.date,
+                "topicId": m.topic,
             })
         })
         .collect();

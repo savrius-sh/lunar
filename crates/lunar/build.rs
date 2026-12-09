@@ -37,7 +37,7 @@ fn main() {
     ]));
     // Tray and window icons.
     builder = builder.qrc("icons/icons.qrc");
-    for icon in ["icons/icons.qrc", "icons/lunar.svg", "icons/lunar-unread.svg", "icons/lunar-app.svg", "include/appicon.h", "include/clipboard.h"] {
+    for icon in ["icons/icons.qrc", "icons/lunar.svg", "icons/lunar-unread.svg", "icons/lunar-app.svg", "include/appicon.h", "include/clipboard.h", "include/qttranslations.h"] {
         println!("cargo:rerun-if-changed={icon}");
     }
     if let Some(qrc) = translations {
@@ -47,7 +47,7 @@ fn main() {
     .qt_module("Gui")
     .qt_module("Quick")
     .qt_module("QuickControls2")
-    .files(["src/bridge.rs", "src/messages.rs", "src/dev.rs", "src/desktop.rs", "src/appicon.rs", "src/clipboard.rs"])
+    .files(["src/bridge.rs", "src/messages.rs", "src/dev.rs", "src/desktop.rs", "src/appicon.rs", "src/clipboard.rs", "src/qttranslations.rs"])
     .build();
 }
 

@@ -15,7 +15,7 @@ Item {
     property real selectedChatId: 0
 
     // messageId: a message to show (picked in search), 0 for the usual place.
-    signal chatOpened(real chatId, string title, string avatarPath, string avatarMini, real messageId)
+    signal chatOpened(real chatId, string title, string avatarPath, string avatarMini, real messageId, int topicId)
     signal menuRequested()
 
     readonly property bool searching: searchField.text.trim() !== ""
@@ -211,7 +211,7 @@ Item {
             enabled: !isHeading
             onClicked: {
                 page.chatOpened(modelData.chatId, modelData.title, modelData.avatar.path || "", modelData.avatar.mini || "",
-                                result.isMessage ? modelData.messageId : 0);
+                                result.isMessage ? modelData.messageId : 0, result.isMessage ? modelData.topicId || 0 : 0);
                 page.clearSearch();
             }
 
@@ -396,7 +396,7 @@ Item {
 
             width: ListView.view.width
             height: 72
-            onClicked: page.chatOpened(row.chatId, row.title, row.avatarPath, row.avatarMini, 0)
+            onClicked: page.chatOpened(row.chatId, row.title, row.avatarPath, row.avatarMini, 0, 0)
 
             TapHandler {
                 acceptedButtons: Qt.RightButton

@@ -60,6 +60,10 @@ pub mod qobject {
         #[qproperty(QString, pinned, READ, NOTIFY)]
         /// Unread messages that mention the user.
         #[qproperty(i32, mentions, READ, NOTIFY)]
+        /// Messages found in this chat, newest first: JSON [id]; "" for no search.
+        #[qproperty(QString, found, READ, NOTIFY)]
+        /// How many messages match in all (more than `found` may hold).
+        #[qproperty(i32, found_total, cxx_name = "foundTotal", READ, NOTIFY)]
         /// A bot's keyboard for the field: JSON rows of button texts; "" for none.
         #[qproperty(QString, keyboard, READ, NOTIFY)]
         /// Members for the "@" being typed, as JSON [{id, name, username}].
@@ -110,6 +114,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "pressButton"]
         fn press_button(self: Pin<&mut MessageModel>, message_id: i64, data: &QString);
+        /// Searches this chat (or topic); "" ends the search.
+        #[qinvokable]
+        #[cxx_name = "searchChat"]
+        fn search_chat(self: Pin<&mut MessageModel>, query: &QString);
+        /// Goes to the first message of the day containing `unix`.
+        #[qinvokable]
+        #[cxx_name = "jumpToDate"]
+        fn jump_to_date(self: Pin<&mut MessageModel>, unix: i64);
+        /// Opens a forum topic of a chat at a message (search results).
+        #[qinvokable]
+        #[cxx_name = "openTopicAt"]
+        fn open_topic_at(self: Pin<&mut MessageModel>, chat_id: i64, topic_id: i32, message_id: i64);
         /// Goes to the oldest unread mention.
         #[qinvokable]
         #[cxx_name = "nextMention"]
@@ -468,6 +484,9 @@ pub struct MessageModelRust {
     pinned: QString,
     picker_tabs: QString,
     mentions: i32,
+    found: QString,
+    found_total: i32,
+    search_query: String,
     keyboard: QString,
     members: QString,
     member_query: Option<String>,
@@ -510,6 +529,42 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn search_chat(mut self: Pin<&mut Self>, query: &QString) {
+        let query = query.to_string();
+        self.as_mut().rust_mut().search_query = query.clone();
+        if query.trim().is_empty() {
+            self.as_mut().put_found(QString::default(), 0);
+        } else if let Some(chat) = &self.chat {
+            chat.search(query);
+        }
+    }
+
+    fn put_found(mut self: Pin<&mut Self>, found: QString, total: i32) {
+        if self.found != found {
+            self.as_mut().rust_mut().found = found;
+            self.as_mut().found_changed();
+        }
+        if self.found_total != total {
+            self.as_mut().rust_mut().found_total = total;
+            self.as_mut().found_total_changed();
+        }
+    }
+
+    fn jump_to_date(self: Pin<&mut Self>, unix: i64) {
+        if let Some(chat) = &self.chat {
+            chat.jump_to_date(unix as i32);
+        }
+    }
+
+    fn open_topic_at(mut self: Pin<&mut Self>, chat_id: i64, topic_id: i32, message_id: i64) {
+        if self.chat.is_none() || self.chat_id != chat_id {
+            self.as_mut().set_access(QString::default());
+            self.as_mut().put_peer(String::new());
+            self.as_mut().put_topics(QString::default());
+        }
+        self.as_mut().show(chat_id, topic_id, message_id);
     }
 
     fn vote(self: Pin<&mut Self>, message_id: i64, options: &QString) {
@@ -732,6 +787,8 @@ impl qobject::MessageModel {
         self.as_mut().rust_mut().typing_sent = None;
         self.as_mut().publish_typing();
         self.as_mut().put_mentions(0);
+        self.as_mut().rust_mut().search_query.clear();
+        self.as_mut().put_found(QString::default(), 0);
         if !self.keyboard.is_empty() {
             self.as_mut().rust_mut().keyboard = QString::default();
             self.as_mut().keyboard_changed();
@@ -1151,7 +1208,14 @@ impl qobject::MessageModel {
                 self.as_mut().pinned_changed();
             }
             ChatEvent::Mentions(count) => self.as_mut().put_mentions(count),
-            ChatEvent::MentionAt(id) => {
+            ChatEvent::Found { query, ids, total } => {
+                // Only the answer to what is typed now.
+                if query == self.search_query {
+                    let json = serde_json::json!(ids.iter().map(|&id| id as f64).collect::<Vec<_>>()).to_string();
+                    self.as_mut().put_found(QString::from(&json), total);
+                }
+            }
+            ChatEvent::JumpTo(id) => {
                 let chat_id = self.chat_id;
                 self.as_mut().open_at(chat_id, id);
             }

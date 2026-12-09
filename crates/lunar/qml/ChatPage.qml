@@ -19,8 +19,13 @@ Item {
     // The message flashing now.
     property real highlightId: 0
     // chatId and focusMessageId change together: open once both are set.
+    // A forum topic to open with `focusMessageId` (from search); 0: the chat.
+    property int focusTopicId: 0
     function reopen() {
-        messages.openAt(page.chatId, page.focusMessageId);
+        if (page.focusTopicId !== 0 && page.focusMessageId !== 0)
+            messages.openTopicAt(page.chatId, page.focusTopicId, page.focusMessageId);
+        else
+            messages.openAt(page.chatId, page.focusMessageId);
     }
     onFocusMessageIdChanged: if (focusMessageId !== 0) Qt.callLater(page.reopen)
     property string title: ""
@@ -439,6 +444,7 @@ Item {
         flushDraft();
         pinnedAt = 0;
         clearSelection();
+        searching = false;
         Qt.callLater(page.reopen);
         setInput("");
         replyTo = null;
@@ -563,14 +569,41 @@ Item {
             iconName: page.avatarIcon
         }
 
+        // Search in the chat (and go to a date).
+        ToolButton {
+            id: searchButton
+
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            visible: !page.showTopics
+            width: 40
+            height: 40
+            z: 1
+            Accessible.name: qsTr("Search in chat")
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Search in chat")
+            onClicked: page.startSearch()
+
+            contentItem: Item {
+                Icon {
+                    anchors.centerIn: parent
+                    name: "search"
+                    color: page.theme.muted
+                }
+            }
+            background: Rectangle {
+                radius: 20
+                color: searchButton.hovered ? page.theme.surfaceHover : "transparent"
+            }
+        }
+
         // The picture and name open the chat's profile.
         MouseArea {
-            anchors { left: headerAvatar.left; right: parent.right; top: parent.top; bottom: parent.bottom }
+            anchors { left: headerAvatar.left; right: searchButton.left; top: parent.top; bottom: parent.bottom }
             cursorShape: Qt.PointingHandCursor
             onClicked: page.infoRequested(page.chatId, 0)
         }
         Column {
-            anchors { left: headerAvatar.right; leftMargin: 12; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
+            anchors { left: headerAvatar.right; leftMargin: 12; right: searchButton.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
 
             Text {
                 width: parent.width
@@ -594,6 +627,249 @@ Item {
                     : messages.topicId !== 0 ? page.title
                     : page.showTopics ? qsTr("%n topic(s)", "", page.topics.length)
                     : page.peerText
+            }
+        }
+    }
+
+    // Search in the chat: the field over the header, arrows to step through what
+    // was found (up: older), and a calendar to go to a day.
+    property bool searching: false
+    readonly property var foundIds: messages.found !== "" ? JSON.parse(messages.found) : []
+    property int foundAt: -1
+    onFoundIdsChanged: {
+        foundAt = -1;
+        if (foundIds.length > 0)
+            showFound(0);
+    }
+
+    function startSearch() {
+        searching = true;
+        chatSearchField.text = "";
+        chatSearchField.forceActiveFocus();
+    }
+    function stopSearch() {
+        searching = false;
+        messages.searchChat("");
+        input.forceActiveFocus();
+    }
+    function showFound(at) {
+        if (at < 0 || at >= foundIds.length)
+            return;
+        foundAt = at;
+        messages.openAt(page.chatId, foundIds[at]);
+    }
+
+    Rectangle {
+        id: searchBar
+
+        anchors.fill: header
+        visible: page.searching && !page.selecting
+        z: 2
+        color: page.theme.bg
+
+        Timer {
+            id: chatSearchTimer
+
+            interval: 350
+            onTriggered: messages.searchChat(chatSearchField.text)
+        }
+
+        TextField {
+            id: chatSearchField
+
+            anchors { left: parent.left; leftMargin: 12; right: searchCount.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            height: 38
+            placeholderText: qsTr("Search in chat")
+            placeholderTextColor: page.theme.muted
+            color: page.theme.fg
+            selectionColor: page.theme.accent
+            selectedTextColor: page.theme.accentText
+            font.pixelSize: 15
+            leftPadding: 14
+            onTextChanged: chatSearchTimer.restart()
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape) {
+                    page.stopSearch();
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    // Enter: the next older match; Shift+Enter: the newer one.
+                    page.showFound(page.foundAt + ((event.modifiers & Qt.ShiftModifier) ? -1 : 1));
+                    event.accepted = true;
+                }
+            }
+
+            background: Rectangle {
+                radius: 19
+                color: page.theme.surface
+                border.width: 1
+                border.color: chatSearchField.activeFocus ? page.theme.accent : "transparent"
+            }
+        }
+        Text {
+            id: searchCount
+
+            anchors { right: searchButtons.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+            color: page.theme.muted
+            font.pixelSize: 13
+            text: chatSearchField.text.trim() === "" ? ""
+                  : page.foundIds.length === 0 ? qsTr("Nothing found")
+                  : qsTr("%1 of %2").arg(page.foundAt + 1).arg(messages.foundTotal)
+        }
+        Row {
+            id: searchButtons
+
+            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+
+            Repeater {
+                model: [
+                    { key: "older", icon: "back", tip: qsTr("Older") },
+                    { key: "newer", icon: "back", tip: qsTr("Newer") },
+                    { key: "date", icon: "clock", tip: qsTr("Go to date") },
+                    { key: "close", icon: "close", tip: qsTr("Close") }
+                ]
+
+                ToolButton {
+                    id: searchAction
+
+                    required property var modelData
+
+                    width: 38
+                    height: 38
+                    enabled: modelData.key === "older" ? page.foundAt < page.foundIds.length - 1
+                             : modelData.key === "newer" ? page.foundAt > 0 : true
+                    Accessible.name: modelData.tip
+                    ToolTip.visible: hovered
+                    ToolTip.text: modelData.tip
+                    onClicked: {
+                        switch (modelData.key) {
+                        case "older": page.showFound(page.foundAt + 1); break;
+                        case "newer": page.showFound(page.foundAt - 1); break;
+                        case "date": datePicker.open(); break;
+                        default: page.stopSearch();
+                        }
+                    }
+
+                    contentItem: Item {
+                        Icon {
+                            anchors.centerIn: parent
+                            // "back" turned to point up or down.
+                            rotation: searchAction.modelData.key === "older" ? 90 : searchAction.modelData.key === "newer" ? -90 : 0
+                            name: searchAction.modelData.icon
+                            color: searchAction.enabled ? page.theme.fg : page.theme.surfaceHover
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 19
+                        color: searchAction.hovered ? page.theme.surfaceHover : "transparent"
+                    }
+                }
+            }
+        }
+    }
+
+    // A month to pick a day from; the chat opens at that day's first message.
+    Popup {
+        id: datePicker
+
+        property date month: new Date()
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 320
+        modal: true
+        padding: 14
+        onAboutToShow: month = new Date()
+
+        background: Rectangle {
+            radius: 14
+            color: page.theme.surface
+        }
+
+        Column {
+            width: parent.width
+            spacing: 8
+
+            Item {
+                width: parent.width
+                height: 32
+
+                ToolButton {
+                    id: prevMonth
+
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                    width: 32
+                    height: 32
+                    onClicked: datePicker.month = new Date(datePicker.month.getFullYear(), datePicker.month.getMonth() - 1, 1)
+                    contentItem: Item { Icon { anchors.centerIn: parent; name: "back"; color: page.theme.fg } }
+                    background: Rectangle { radius: 16; color: prevMonth.hovered ? page.theme.surfaceHover : "transparent" }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    color: page.theme.fg
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    // The month's own name ("грудень", not "грудня").
+                    text: {
+                        const name = Qt.locale(Qt.uiLanguage).standaloneMonthName(datePicker.month.getMonth(), Locale.LongFormat);
+                        return name.charAt(0).toUpperCase() + name.slice(1) + " " + datePicker.month.getFullYear();
+                    }
+                }
+                ToolButton {
+                    id: nextMonth
+
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    width: 32
+                    height: 32
+                    // Nothing to see after this month.
+                    enabled: datePicker.month.getFullYear() * 12 + datePicker.month.getMonth()
+                             < new Date().getFullYear() * 12 + new Date().getMonth()
+                    onClicked: datePicker.month = new Date(datePicker.month.getFullYear(), datePicker.month.getMonth() + 1, 1)
+                    contentItem: Item { Icon { anchors.centerIn: parent; name: "back"; rotation: 180; color: nextMonth.enabled ? page.theme.fg : page.theme.surfaceHover } }
+                    background: Rectangle { radius: 16; color: nextMonth.hovered ? page.theme.surfaceHover : "transparent" }
+                }
+            }
+            DayOfWeekRow {
+                width: parent.width
+                locale: Qt.locale(Qt.uiLanguage)
+                delegate: Text {
+                    required property string shortName
+
+                    horizontalAlignment: Text.AlignHCenter
+                    color: page.theme.muted
+                    font.pixelSize: 12
+                    text: shortName
+                }
+            }
+            MonthGrid {
+                id: monthGrid
+
+                width: parent.width
+                month: datePicker.month.getMonth()
+                year: datePicker.month.getFullYear()
+                locale: Qt.locale(Qt.uiLanguage)
+                onClicked: date => {
+                    if (date > new Date())
+                        return;
+                    // The start of that day, local time.
+                    const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+                    messages.jumpToDate(Math.floor(day.getTime() / 1000));
+                    datePicker.close();
+                }
+
+                delegate: Text {
+                    id: dayCell
+
+                    required property var model
+
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    height: 34
+                    opacity: model.month === monthGrid.month ? 1 : 0.3
+                    color: model.date > new Date() ? page.theme.surfaceHover : model.today ? page.theme.accent : page.theme.fg
+                    font.pixelSize: 14
+                    font.weight: model.today ? Font.Bold : Font.Normal
+                    text: model.day
+                }
             }
         }
     }
