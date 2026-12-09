@@ -58,6 +58,13 @@ pub mod qobject {
         #[qproperty(QString, typing, READ, NOTIFY)]
         /// Pinned messages, newest first, as JSON [{id, sender, kind, text}]; "" for none.
         #[qproperty(QString, pinned, READ, NOTIFY)]
+        /// The sticker picker's tabs as JSON [{id, title, imageId, imagePath}]:
+        /// id "0" recent stickers, "-1" saved GIFs, then sticker sets (ids are
+        /// strings: they do not fit a JavaScript number); "" until loaded.
+        #[qproperty(QString, picker_tabs, cxx_name = "pickerTabs", READ, NOTIFY)]
+        /// The open picker tab's items as JSON [{fileId, imageId, imagePath, mini,
+        /// width, height, emoji, duration}].
+        #[qproperty(QString, picker_items, cxx_name = "pickerItems", READ, NOTIFY)]
         #[qproperty(bool, loading, READ, NOTIFY)]
         #[qproperty(bool, complete, READ, NOTIFY)]
         #[qproperty(bool, newer_complete, cxx_name = "newerComplete", READ, NOTIFY)]
@@ -90,6 +97,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openTopic"]
         fn open_topic(self: Pin<&mut MessageModel>, topic_id: i32);
+        /// Loads the picker's tabs (once) and shows `tab`.
+        #[qinvokable]
+        #[cxx_name = "showPickerTab"]
+        fn show_picker_tab(self: Pin<&mut MessageModel>, tab: &QString);
+        #[qinvokable]
+        #[cxx_name = "sendSticker"]
+        fn send_sticker(self: Pin<&mut MessageModel>, file_id: i32, width: i32, height: i32, emoji: &QString, reply_to: i64);
+        #[qinvokable]
+        #[cxx_name = "sendGif"]
+        fn send_gif(self: Pin<&mut MessageModel>, file_id: i32, width: i32, height: i32, duration: i32, reply_to: i64);
         /// Pins (`pin` true, for everyone) or unpins a message.
         #[qinvokable]
         #[cxx_name = "pinMessage"]
@@ -413,6 +430,11 @@ pub struct MessageModelRust {
     peer: QString,
     typing: QString,
     pinned: QString,
+    picker_tabs: QString,
+    picker_items: QString,
+    picker_tab: i64,
+    tabs: Vec<tg::PickerTab>,
+    items: Vec<tg::PickerItem>,
     /// Who acts now: sender id, name, action, since when.
     actions: Vec<(i64, String, &'static str, std::time::Instant)>,
     /// When `sendTyping` last told TDLib.
@@ -448,6 +470,61 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn show_picker_tab(mut self: Pin<&mut Self>, tab: &QString) {
+        let Ok(tab) = tab.to_string().parse::<i64>() else { return };
+        let Some(chat) = &self.chat else { return };
+        if self.tabs.is_empty() {
+            chat.load_picker_tabs();
+        }
+        chat.load_picker_items(tab);
+        if self.picker_tab != tab {
+            self.as_mut().rust_mut().picker_tab = tab;
+            self.as_mut().rust_mut().items.clear();
+            self.as_mut().publish_picker();
+        }
+    }
+
+    fn send_sticker(self: Pin<&mut Self>, file_id: i32, width: i32, height: i32, emoji: &QString, reply_to: i64) {
+        if let Some(chat) = &self.chat {
+            chat.send_sticker(file_id, width, height, emoji.to_string(), reply_to);
+        }
+    }
+
+    fn send_gif(self: Pin<&mut Self>, file_id: i32, width: i32, height: i32, duration: i32, reply_to: i64) {
+        if let Some(chat) = &self.chat {
+            chat.send_gif(file_id, width, height, duration, reply_to);
+        }
+    }
+
+    /// Re-sends the picker's JSON (after loading, or a picture arrived).
+    fn publish_picker(mut self: Pin<&mut Self>) {
+        let tabs: Vec<serde_json::Value> = self
+            .tabs
+            .iter()
+            .map(|t| serde_json::json!({ "id": t.id.to_string(), "title": t.title, "imageId": t.image.id, "imagePath": t.image.path }))
+            .collect();
+        let items: Vec<serde_json::Value> = self
+            .items
+            .iter()
+            .map(|i| {
+                serde_json::json!({
+                    "fileId": i.file_id, "imageId": i.image.id, "imagePath": i.image.path, "mini": i.mini,
+                    "width": i.width, "height": i.height, "emoji": i.emoji, "duration": i.duration,
+                })
+            })
+            .collect();
+        let tabs = if tabs.is_empty() { QString::default() } else { QString::from(&serde_json::Value::Array(tabs).to_string()) };
+        let items = QString::from(&serde_json::Value::Array(items).to_string());
+        if self.picker_tabs != tabs {
+            self.as_mut().rust_mut().picker_tabs = tabs;
+            self.as_mut().picker_tabs_changed();
+        }
+        if self.picker_items != items {
+            self.as_mut().rust_mut().picker_items = items;
+            self.as_mut().picker_items_changed();
+        }
     }
 
     fn pin_message(self: Pin<&mut Self>, message_id: i64, pin: bool) {
@@ -944,6 +1021,16 @@ impl qobject::MessageModel {
                 self.as_mut().rust_mut().pinned = QString::from(&json);
                 self.as_mut().pinned_changed();
             }
+            ChatEvent::PickerTabs(tabs) => {
+                self.as_mut().rust_mut().tabs = tabs;
+                self.as_mut().publish_picker();
+            }
+            ChatEvent::PickerItems { tab, items } => {
+                if tab == self.picker_tab {
+                    self.as_mut().rust_mut().items = items;
+                    self.as_mut().publish_picker();
+                }
+            }
             ChatEvent::PinsChanged => {
                 if let Some(chat) = &self.chat {
                     chat.load_pinned();
@@ -977,6 +1064,23 @@ impl qobject::MessageModel {
                 }
             }
             ChatEvent::File(file) => {
+                // The picker's pictures.
+                let mut picked = false;
+                for tab in &mut self.as_mut().rust_mut().tabs {
+                    if tab.image.id == file.id {
+                        tab.image = file.clone();
+                        picked = true;
+                    }
+                }
+                for item in &mut self.as_mut().rust_mut().items {
+                    if item.image.id == file.id {
+                        item.image = file.clone();
+                        picked = true;
+                    }
+                }
+                if picked {
+                    self.as_mut().publish_picker();
+                }
                 // Usually one message; a forwarded file can appear in a few.
                 for g in 0..self.rows.len() {
                     let mut group = self.rows[g].clone();

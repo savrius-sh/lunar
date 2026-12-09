@@ -1733,6 +1733,10 @@ pub enum ChatEvent {
     Pinned(Vec<ReplyPreview>),
     /// A message was pinned or unpinned: the list is out of date.
     PinsChanged,
+    /// The picker's tabs: recent stickers, saved GIFs, then installed sets.
+    PickerTabs(Vec<PickerTab>),
+    /// The stickers (or GIFs) of one picker tab.
+    PickerItems { tab: i64, items: Vec<PickerItem> },
     /// A message was edited (its new content comes as `Edited`).
     MarkedEdited(i64),
     /// The draft left in this chat (or topic), as markdown: after opening.
@@ -1820,6 +1824,63 @@ fn link_card(content: &MessageContent) -> Option<LinkCard> {
         photo: size.map(|s| FileState::of(&s.photo)).unwrap_or_default(),
         mini: photo.and_then(|p| p.minithumbnail.as_ref()).map(|m| m.data.clone()).unwrap_or_default(),
     })
+}
+
+/// A sticker set's tab in the picker. Ids: `RECENT_STICKERS`, `SAVED_GIFS`,
+/// or a set's own.
+#[derive(Clone, Debug, Default)]
+pub struct PickerTab {
+    pub id: i64,
+    pub title: String,
+    /// The tab's picture.
+    pub image: FileState,
+}
+
+/// One sticker or GIF in the picker.
+#[derive(Clone, Debug, Default)]
+pub struct PickerItem {
+    /// The file that is sent.
+    pub file_id: i32,
+    /// What the picker shows: a small still.
+    pub image: FileState,
+    pub mini: String,
+    pub width: i32,
+    pub height: i32,
+    pub emoji: String,
+    /// GIFs: seconds.
+    pub duration: i32,
+}
+
+pub const RECENT_STICKERS: i64 = 0;
+pub const SAVED_GIFS: i64 = -1;
+
+fn sticker_item(sticker: &types::Sticker) -> PickerItem {
+    let is_webp = matches!(sticker.format, tdlib_rs::enums::StickerFormat::Webp);
+    let image = match &sticker.thumbnail {
+        Some(t) => FileState::of(&t.file),
+        None if is_webp => FileState::of(&sticker.sticker),
+        None => FileState::default(),
+    };
+    PickerItem {
+        file_id: sticker.sticker.id,
+        image,
+        width: sticker.width,
+        height: sticker.height,
+        emoji: sticker.emoji.clone(),
+        ..Default::default()
+    }
+}
+
+fn gif_item(gif: &types::Animation) -> PickerItem {
+    PickerItem {
+        file_id: gif.animation.id,
+        image: gif.thumbnail.as_ref().map(|t| FileState::of(&t.file)).unwrap_or_default(),
+        mini: gif.minithumbnail.as_ref().map(|m| m.data.clone()).unwrap_or_default(),
+        width: gif.width,
+        height: gif.height,
+        duration: gif.duration,
+        ..Default::default()
+    }
 }
 
 /// What a chat's header says under its name.
@@ -1952,6 +2013,12 @@ enum ChatCommand {
     Typing,
     /// Answered by `ChatEvent::Pinned`.
     LoadPinned,
+    /// Answered by `ChatEvent::PickerTabs`.
+    LoadPickerTabs,
+    /// Answered by `ChatEvent::PickerItems`.
+    LoadPickerItems(i64),
+    SendSticker { file_id: i32, width: i32, height: i32, emoji: String, reply_to: i64 },
+    SendGif { file_id: i32, width: i32, height: i32, duration: i32, reply_to: i64 },
     /// Pins (for everyone, quietly) or unpins a message.
     Pin { id: i64, pin: bool },
     /// New text (markdown) for a message, or new caption for media.
@@ -2288,6 +2355,24 @@ impl ChatHandle {
     /// Starts downloading a file; progress comes as `ChatEvent::File`.
     pub fn download(&self, file_id: i32) {
         self.request(ChatCommand::Download(file_id));
+    }
+
+    /// Sticker sets for the picker; answered by `ChatEvent::PickerTabs`.
+    pub fn load_picker_tabs(&self) {
+        self.request(ChatCommand::LoadPickerTabs);
+    }
+
+    /// One picker tab's stickers or GIFs; answered by `ChatEvent::PickerItems`.
+    pub fn load_picker_items(&self, tab: i64) {
+        self.request(ChatCommand::LoadPickerItems(tab));
+    }
+
+    pub fn send_sticker(&self, file_id: i32, width: i32, height: i32, emoji: String, reply_to: i64) {
+        self.request(ChatCommand::SendSticker { file_id, width, height, emoji, reply_to });
+    }
+
+    pub fn send_gif(&self, file_id: i32, width: i32, height: i32, duration: i32, reply_to: i64) {
+        self.request(ChatCommand::SendGif { file_id, width, height, duration, reply_to });
     }
 
     /// The pinned messages; answered by `ChatEvent::Pinned`.
@@ -3568,6 +3653,76 @@ async fn run_chat_command(
         ChatCommand::Seen(ids) => {
             let source = Some(history_source(topic));
             functions::view_messages(chat_id, ids, source, false, client_id).await
+        }
+        ChatCommand::LoadPickerTabs => {
+            let tdlib_rs::enums::StickerSets::StickerSets(sets) =
+                functions::get_installed_sticker_sets(tdlib_rs::enums::StickerType::Regular, client_id).await?;
+            let mut tabs = vec![
+                PickerTab { id: RECENT_STICKERS, ..Default::default() },
+                PickerTab { id: SAVED_GIFS, ..Default::default() },
+            ];
+            for set in &sets.sets {
+                let image = set.thumbnail.as_ref().map(|t| FileState::of(&t.file));
+                // Sets without their own picture show their first sticker.
+                let image = match image {
+                    Some(image) => image,
+                    None => match functions::get_sticker_set(set.id, client_id).await {
+                        Ok(tdlib_rs::enums::StickerSet::StickerSet(full)) => {
+                            full.stickers.first().map(|s| sticker_item(s).image).unwrap_or_default()
+                        }
+                        Err(_) => FileState::default(),
+                    },
+                };
+                tabs.push(PickerTab { id: set.id, title: set.title.clone(), image });
+            }
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::PickerTabs(tabs));
+            }
+            Ok(())
+        }
+        ChatCommand::LoadPickerItems(tab) => {
+            let items = match tab {
+                RECENT_STICKERS => {
+                    let tdlib_rs::enums::Stickers::Stickers(list) = functions::get_recent_stickers(false, client_id).await?;
+                    list.stickers.iter().map(sticker_item).collect()
+                }
+                SAVED_GIFS => {
+                    let tdlib_rs::enums::Animations::Animations(list) = functions::get_saved_animations(client_id).await?;
+                    list.animations.iter().map(gif_item).collect()
+                }
+                set_id => {
+                    let tdlib_rs::enums::StickerSet::StickerSet(set) = functions::get_sticker_set(set_id, client_id).await?;
+                    set.stickers.iter().map(sticker_item).collect()
+                }
+            };
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::PickerItems { tab, items });
+            }
+            Ok(())
+        }
+        ChatCommand::SendSticker { file_id, width, height, emoji, reply_to } => {
+            let content = InputMessageContent::InputMessageSticker(types::InputMessageSticker {
+                sticker: tdlib_rs::enums::InputFile::Id(types::InputFileId { id: file_id }),
+                thumbnail: None,
+                width,
+                height,
+                emoji,
+            });
+            functions::send_message(chat_id, topic_input(topic), reply_input(reply_to), None, content, client_id).await.map(drop)
+        }
+        ChatCommand::SendGif { file_id, width, height, duration, reply_to } => {
+            let content = InputMessageContent::InputMessageAnimation(types::InputMessageAnimation {
+                animation: tdlib_rs::enums::InputFile::Id(types::InputFileId { id: file_id }),
+                thumbnail: None,
+                added_sticker_file_ids: Vec::new(),
+                duration,
+                width,
+                height,
+                caption: None,
+                show_caption_above_media: false,
+                has_spoiler: false,
+            });
+            functions::send_message(chat_id, topic_input(topic), reply_input(reply_to), None, content, client_id).await.map(drop)
         }
         ChatCommand::LoadPinned => {
             let filter = Some(tdlib_rs::enums::SearchMessagesFilter::Pinned);

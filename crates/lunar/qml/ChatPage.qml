@@ -1745,7 +1745,8 @@ Item {
                 selectedTextColor: page.theme.accentText
                 font.pixelSize: 15
                 leftPadding: 14
-                rightPadding: 14
+                // Room for the emoji / sticker button.
+                rightPadding: 44
                 topPadding: 10
                 bottomPadding: 10
 
@@ -1863,6 +1864,32 @@ Item {
             background: Rectangle {
                 radius: 20
                 color: attachButton.hovered ? page.theme.surfaceHover : "transparent"
+            }
+        }
+
+        // Emoji, stickers and GIFs.
+        ToolButton {
+            id: pickerButton
+
+            anchors { right: inputScroll.right; rightMargin: 4; bottom: inputScroll.bottom; bottomMargin: 2 }
+            visible: page.canWrite && page.editing === null
+            width: 36
+            height: 36
+            Accessible.name: qsTr("Emoji, stickers and GIFs")
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Emoji, stickers and GIFs")
+            onClicked: picker.visible ? picker.close() : picker.open()
+
+            contentItem: Item {
+                Icon {
+                    anchors.centerIn: parent
+                    name: "smile"
+                    color: picker.visible ? page.theme.accent : page.theme.muted
+                }
+            }
+            background: Rectangle {
+                radius: 18
+                color: pickerButton.hovered ? page.theme.surfaceHover : "transparent"
             }
         }
 
@@ -2476,6 +2503,170 @@ Item {
             wrapMode: Text.WrapAnywhere
             color: page.theme.muted
             text: linkConfirm.address
+        }
+    }
+
+    // The picker: emoji go into the field, a sticker or GIF is sent at once.
+    Popup {
+        id: picker
+
+        // "emoji", or a picker tab id as a string (0 recent, -1 GIFs, a set).
+        property string tab: "emoji"
+        readonly property var tabs: messages.pickerTabs !== "" ? JSON.parse(messages.pickerTabs) : []
+        readonly property var items: messages.pickerItems !== "" ? JSON.parse(messages.pickerItems) : []
+        readonly property bool gifs: tab === "-1"
+        // Common emoji, as Telegram's first page has them.
+        readonly property var emoji: ("😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥳 😏 😒 😞 😔 😟 😕 🙁 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👻 💀 ☠️ 👽 🤖 💩 😺 😸 😹 😻 😼 😽 🙀 😿 😾 "
+                                   + "👍 👎 👌 🤌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐 🖖 👋 🤝 🙏 👏 🙌 👐 🤲 💪 🫶 ✍️ 💅 👀 🧠 "
+                                   + "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💯 💢 💥 💫 💦 💨 🔥 ✨ 🌟 ⭐ ⚡ 🎉 🎊 🎁 🏆 🥇 ⚽ 🏀 🎮 🎧 🎵 🎶 "
+                                   + "☀️ 🌙 🌈 ☁️ ❄️ ☃️ 🌊 🌸 🌹 🌻 🌲 🍀 🍁 🍎 🍌 🍉 🍓 🍒 🍑 🍕 🍔 🍟 🌭 🍿 🍩 🍪 🎂 🍰 ☕ 🍵 🍺 🍻 🥂 🍷 🍸 "
+                                   + "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🦆 🦉 🐴 🦄 🐝 🦋 🐌 🐞 🐢 🐍 🐙 🐬 🐳 🦈 "
+                                   + "🚗 🚕 🚌 🚓 🚑 🚒 🚲 🛴 ✈️ 🚀 🛸 🚢 ⏰ ⌛ 📱 💻 ⌨️ 🖥 📷 📺 💡 🔑 🔒 💰 💳 📌 📎 ✏️ 📝 📅 📈 📉 ✅ ❌ ❓ ❗ ⚠️ 🇺🇦").split(" ").filter(e => e !== "")
+
+        function choose(tabId) {
+            tab = tabId;
+            if (tabId !== "emoji")
+                messages.showPickerTab(tabId);
+        }
+
+        parent: Overlay.overlay
+        x: Math.min(parent.width - width - 12, page.mapToItem(parent, page.width, 0).x - width - 12)
+        y: page.mapToItem(parent, 0, composer.y).y - height - 6
+        width: 360
+        height: 400
+        padding: 0
+        onOpened: if (tabs.length === 0) messages.showPickerTab("0")
+
+        background: Rectangle {
+            radius: 14
+            color: page.theme.surface
+            border.width: 1
+            border.color: page.theme.surfaceHover
+        }
+
+        GridView {
+            id: pickerGrid
+
+            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: pickerTabs.top; margins: 8 }
+            clip: true
+            cellWidth: picker.tab === "emoji" ? width / 8 : picker.gifs ? width / 3 : width / 5
+            cellHeight: picker.tab === "emoji" ? cellWidth : picker.gifs ? cellWidth * 0.75 : cellWidth
+            model: picker.tab === "emoji" ? picker.emoji : picker.items
+            ScrollBar.vertical: ScrollBar {}
+
+            delegate: ItemDelegate {
+                id: cell
+
+                required property var modelData
+                readonly property bool isEmoji: typeof modelData === "string"
+
+                width: pickerGrid.cellWidth
+                height: pickerGrid.cellHeight
+                padding: 3
+                Component.onCompleted: if (!isEmoji && modelData.imagePath === "" && modelData.imageId !== 0) messages.download(modelData.imageId)
+                onClicked: {
+                    if (isEmoji) {
+                        input.insert(input.cursorPosition, modelData);
+                        return;
+                    }
+                    const replyId = page.replyTo !== null ? page.replyTo.id : 0;
+                    if (picker.gifs)
+                        messages.sendGif(modelData.fileId, modelData.width, modelData.height, modelData.duration, replyId);
+                    else
+                        messages.sendSticker(modelData.fileId, modelData.width, modelData.height, modelData.emoji, replyId);
+                    page.replyTo = null;
+                    picker.close();
+                    list.positionViewAtBeginning();
+                }
+
+                background: Rectangle {
+                    radius: 8
+                    color: cell.hovered ? page.theme.surfaceHover : "transparent"
+                }
+                contentItem: Item {
+                    Text {
+                        anchors.centerIn: parent
+                        visible: cell.isEmoji
+                        font.pixelSize: 24
+                        text: cell.isEmoji ? cell.modelData : ""
+                    }
+                    Image {
+                        anchors.fill: parent
+                        visible: !cell.isEmoji
+                        fillMode: picker.gifs ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                        asynchronous: true
+                        smooth: true
+                        sourceSize.width: 160
+                        source: cell.isEmoji ? ""
+                              : cell.modelData.imagePath !== "" ? "file://" + cell.modelData.imagePath
+                              : cell.modelData.mini !== "" ? "data:image/jpeg;base64," + cell.modelData.mini : ""
+                    }
+                }
+            }
+        }
+        Text {
+            anchors.centerIn: pickerGrid
+            visible: picker.tab !== "emoji" && pickerGrid.count === 0
+            color: page.theme.muted
+            font.pixelSize: 13
+            text: picker.gifs ? qsTr("No saved GIFs") : picker.tab === "0" ? qsTr("No recent stickers") : qsTr("Loading…")
+        }
+
+        // Tabs: emoji, recent, GIFs, then each sticker set.
+        ListView {
+            id: pickerTabs
+
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
+            height: 40
+            orientation: ListView.Horizontal
+            clip: true
+            spacing: 2
+            model: [{ id: "emoji" }].concat(picker.tabs.map(t => ({ id: String(t.id), title: t.title, imageId: t.imageId, imagePath: t.imagePath })))
+
+            delegate: ToolButton {
+                id: tabButton
+
+                required property var modelData
+
+                width: 40
+                height: 40
+                Accessible.name: modelData.id === "emoji" ? qsTr("Emoji") : modelData.id === "0" ? qsTr("Recent stickers")
+                                 : modelData.id === "-1" ? qsTr("GIFs") : modelData.title
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
+                onClicked: picker.choose(modelData.id)
+                Component.onCompleted: if (modelData.imagePath === "" && (modelData.imageId || 0) !== 0) messages.download(modelData.imageId)
+
+                background: Rectangle {
+                    radius: 10
+                    color: picker.tab === tabButton.modelData.id ? page.theme.surfaceHover : "transparent"
+                }
+                contentItem: Item {
+                    Icon {
+                        anchors.centerIn: parent
+                        visible: tabButton.modelData.id === "emoji" || tabButton.modelData.id === "0"
+                        name: tabButton.modelData.id === "emoji" ? "smile" : "clock"
+                        color: picker.tab === tabButton.modelData.id ? page.theme.accent : page.theme.muted
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: tabButton.modelData.id === "-1"
+                        color: picker.tab === "-1" ? page.theme.accent : page.theme.muted
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        text: "GIF"
+                    }
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        visible: !["emoji", "0", "-1"].includes(tabButton.modelData.id)
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        sourceSize.width: 64
+                        source: (tabButton.modelData.imagePath || "") !== "" ? "file://" + tabButton.modelData.imagePath : ""
+                    }
+                }
+            }
         }
     }
 
