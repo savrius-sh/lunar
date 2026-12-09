@@ -2,6 +2,7 @@
 name = "lunar"
 description = "Telegram client: the Qt Quick app"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 
 [dependencies]

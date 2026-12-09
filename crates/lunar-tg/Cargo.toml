@@ -2,6 +2,7 @@
 name = "lunar-tg"
 description = "Lunar's TDLib side: commands in, events out, no Qt"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 # Hands the folder of libtdjson to the app's build script (DEP_LUNAR_TDJSON_LIB_DIR),
 # which needs it for the binary's rpath.

@@ -12,6 +12,7 @@ default-members = ["crates/lunar"]
 
 [workspace.package]
 version = "0.2.0"
+license = "GPL-3.0-only"
 edition = "2024"
 
 [workspace.dependencies]

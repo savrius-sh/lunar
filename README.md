@@ -124,4 +124,7 @@ On startup Lunar writes `~/.local/share/applications/lunar.desktop` and its icon
 
 - Voice and video calls. Telegram calls need its tgcalls library (WebRTC underneath) built and bound, which is a project of its own.
 - Animated custom emoji in the TGS format (only WebM ones animate now).
-- Editing sent messages and drafts that follow you between devices.
+
+## License
+
+GPL-3.0, see `LICENSE`.

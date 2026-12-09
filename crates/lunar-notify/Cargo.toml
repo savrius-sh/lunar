@@ -2,6 +2,7 @@
 name = "lunar-notify"
 description = "Desktop notifications over D-Bus (org.freedesktop.Notifications)"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 
 [dependencies]
