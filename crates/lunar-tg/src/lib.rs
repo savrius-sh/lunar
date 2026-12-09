@@ -1306,6 +1306,8 @@ pub struct MessageRow {
     pub forward_from: String,
     /// Changed after it was sent.
     pub edited: bool,
+    /// The card for a link in the text, if Telegram made one.
+    pub link: Option<LinkCard>,
 }
 
 /// The message another one answers, as the quote above the answer shows it.
@@ -1773,7 +1775,7 @@ pub enum ChatEvent {
     Added(MessageRow),
     /// A pending message got its server id (or failed).
     Replaced { old_id: i64, message: MessageRow },
-    Edited { id: i64, kind: MessageKind, text: String, html: String, media: Option<Media> },
+    Edited { id: i64, kind: MessageKind, text: String, html: String, media: Option<Media>, link: Option<LinkCard> },
     /// The other side read our messages up to this one.
     ReadOutbox(i64),
     /// A file changed (download progress, finished). Rows holding it update.
@@ -1784,6 +1786,40 @@ pub enum ChatEvent {
     /// A topic was renamed, closed, read…: the list is out of date.
     TopicsChanged,
     Error(String),
+}
+
+/// A link's preview card: the page's site, title, text and a small picture.
+#[derive(Clone, Debug, Default)]
+pub struct LinkCard {
+    pub url: String,
+    pub site: String,
+    pub title: String,
+    pub description: String,
+    /// A small picture of the page; id 0 for none.
+    pub photo: FileState,
+    pub mini: String,
+}
+
+fn link_card(content: &MessageContent) -> Option<LinkCard> {
+    use tdlib_rs::enums::LinkPreviewType as T;
+    let MessageContent::MessageText(m) = content else { return None };
+    let preview = m.link_preview.as_ref()?;
+    let photo = match &preview.r#type {
+        T::Article(a) => a.photo.as_ref(),
+        T::Photo(p) => Some(&p.photo),
+        T::Video(v) => v.cover.as_ref(),
+        _ => None,
+    };
+    // A size near the card's 64 px, sharp on a HiDPI screen.
+    let size = photo.and_then(|p| p.sizes.iter().find(|s| s.width.min(s.height) >= 128).or(p.sizes.last()));
+    Some(LinkCard {
+        url: preview.url.clone(),
+        site: preview.site_name.clone(),
+        title: if preview.title.is_empty() { preview.author.clone() } else { preview.title.clone() },
+        description: preview.description.text.clone(),
+        photo: size.map(|s| FileState::of(&s.photo)).unwrap_or_default(),
+        mini: photo.and_then(|p| p.minithumbnail.as_ref()).map(|m| m.data.clone()).unwrap_or_default(),
+    })
 }
 
 /// What a chat's header says under its name.
@@ -2041,6 +2077,7 @@ impl Shared {
             has_reply: matches!(message.reply_to, Some(tdlib_rs::enums::MessageReplyTo::Message(_))),
             forward_from: message.forward_info.as_ref().map(|f| self.origin_name(&f.origin)).unwrap_or_default(),
             edited: message.edit_date > 0,
+            link: link_card(&message.content),
             state: match message.sending_state {
                 None => SendState::Sent,
                 Some(MessageSendingState::Pending(_)) => SendState::Pending,
@@ -2654,7 +2691,8 @@ async fn handle_updates(
                 if let Some(listener) = shared.listener(u.chat_id) {
                     let (kind, text, media) = content(&u.new_content);
                     let html = content_html(&u.new_content);
-                    listener(ChatEvent::Edited { id: u.message_id, kind, text, html, media });
+                    let link = link_card(&u.new_content);
+                    listener(ChatEvent::Edited { id: u.message_id, kind, text, html, media, link });
                 }
                 None
             }

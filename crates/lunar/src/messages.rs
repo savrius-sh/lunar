@@ -346,6 +346,9 @@ const ROLE_WAVEFORM: i32 = 288;
 const ROLE_LOTTIE: i32 = 289;
 /// Changed after it was sent ("edited" by the time).
 const ROLE_EDITED: i32 = 290;
+/// A link's preview card as JSON {url, site, title, description, photoId,
+/// photoPath, mini}; "" for none.
+const ROLE_LINK: i32 = 291;
 
 const MEDIA_ROLES: [(i32, &str); 13] = [
     (ROLE_FILE_ID, "fileId"),
@@ -886,9 +889,10 @@ impl qobject::MessageModel {
                     self.replace_item(at, message);
                 }
             }
-            ChatEvent::Edited { id, kind, text, html, media } => {
+            ChatEvent::Edited { id, kind, text, html, media, link } => {
                 if let Some(at) = self.find(id) {
                     let mut message = self.rows[at.0].items[at.1].clone();
+                    message.link = link;
                     message.kind = kind;
                     message.text = text;
                     message.html = html;
@@ -987,6 +991,10 @@ impl qobject::MessageModel {
                                 media.thumb = file.clone();
                                 changed = true;
                             }
+                        }
+                        if let Some(link) = message.link.as_mut().filter(|l| l.photo.id == file.id) {
+                            link.photo = file.clone();
+                            changed = true;
                         }
                         if message.sender_avatar.file.id == file.id {
                             message.sender_avatar.file = file.clone();
@@ -1273,6 +1281,16 @@ impl qobject::MessageModel {
             ROLE_FORWARD => QVariant::from(&QString::from(&group.caption().forward_from)),
             ROLE_LOTTIE => QVariant::from(&row.media.as_ref().is_some_and(|m| m.lottie)),
             ROLE_EDITED => QVariant::from(&group.items.iter().any(|m| m.edited)),
+            ROLE_LINK => {
+                let json = group.caption().link.as_ref().map(|l| {
+                    serde_json::json!({
+                        "url": l.url, "site": l.site, "title": l.title, "description": l.description,
+                        "photoId": l.photo.id, "photoPath": l.photo.path, "mini": l.mini,
+                    })
+                    .to_string()
+                });
+                QVariant::from(&QString::from(&json.unwrap_or_default()))
+            }
             ROLE_WAVEFORM => {
                 let waveform = row.media.as_ref().map(|m| m.waveform.iter().map(u8::to_string).collect::<Vec<_>>().join(","));
                 QVariant::from(&QString::from(&waveform.unwrap_or_default()))
@@ -1312,6 +1330,7 @@ impl qobject::MessageModel {
         roles.insert(ROLE_WAVEFORM, QByteArray::from("waveform"));
         roles.insert(ROLE_LOTTIE, QByteArray::from("lottie"));
         roles.insert(ROLE_EDITED, QByteArray::from("edited"));
+        roles.insert(ROLE_LINK, QByteArray::from("link"));
         roles.insert(ROLE_DATE, QByteArray::from("date"));
         roles.insert(ROLE_OUTGOING, QByteArray::from("isOutgoing"));
         roles.insert(ROLE_SENDER_ID, QByteArray::from("senderId"));

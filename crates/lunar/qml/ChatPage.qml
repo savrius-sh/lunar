@@ -1019,6 +1019,8 @@ Item {
             required property string waveform
             required property bool lottie
             required property bool edited
+            required property string link
+            readonly property var linkInfo: link !== "" ? JSON.parse(link) : null
             readonly property var replyInfo: reply !== "" ? JSON.parse(reply) : null
             readonly property var reactionList: reactions !== "" ? JSON.parse(reactions) : []
             // Sent messages can take reactions; pending and failed ones cannot.
@@ -1194,6 +1196,7 @@ Item {
                                                    replyQuote.visible ? replyQuote.quoteWidth : 0,
                                                    reactionFlow.visible ? reactionMeasure.implicitWidth : 0,
                                                    meta.implicitWidth, mediaView.visible ? mediaView.implicitWidth : 0,
+                                                   linkCard.visible ? 300 : 0,
                                                    albumView.visible ? albumView.implicitWidth : 0) + 24)
                 height: content.y + content.height + (bottomEdge ? 0 : 8)
                 radius: 14
@@ -1382,6 +1385,88 @@ Item {
                         ToolTip.visible: body.hoveredLink !== "" && page.linkAddress(body.hoveredLink) !== ""
                         ToolTip.delay: 500
                         ToolTip.text: page.linkAddress(body.hoveredLink)
+                    }
+                    // A link's preview: site, title, a few lines of text, a picture.
+                    Rectangle {
+                        id: linkCard
+
+                        readonly property var info: bubbleRow.linkInfo
+                        readonly property bool hasPhoto: info !== null && (info.photoPath !== "" || info.mini !== "")
+
+                        visible: info !== null && (info.title !== "" || info.description !== "" || info.site !== "")
+                        width: parent.width
+                        height: visible ? Math.max(linkText.implicitHeight, hasPhoto ? 64 : 0) + 12 : 0
+                        radius: 6
+                        color: Qt.rgba(page.theme.accent.r, page.theme.accent.g, page.theme.accent.b, 0.10)
+
+                        Component.onCompleted: if (info !== null && info.photoId !== 0 && info.photoPath === "") messages.download(info.photoId)
+
+                        Rectangle {
+                            width: 3
+                            height: parent.height
+                            radius: 1.5
+                            color: page.theme.accent
+                        }
+                        Column {
+                            id: linkText
+
+                            anchors { left: parent.left; leftMargin: 10; right: linkPhoto.visible ? linkPhoto.left : parent.right; rightMargin: 8; top: parent.top; topMargin: 6 }
+                            spacing: 1
+
+                            Text {
+                                width: parent.width
+                                visible: text !== ""
+                                color: page.theme.accent
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                text: linkCard.info !== null ? linkCard.info.site : ""
+                            }
+                            Text {
+                                width: parent.width
+                                visible: text !== ""
+                                color: page.theme.fg
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                textFormat: Text.PlainText
+                                text: linkCard.info !== null ? linkCard.info.title : ""
+                            }
+                            Text {
+                                width: parent.width
+                                visible: text !== ""
+                                color: page.theme.fg
+                                opacity: 0.85
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 3
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                                textFormat: Text.PlainText
+                                text: linkCard.info !== null ? linkCard.info.description : ""
+                            }
+                        }
+                        Image {
+                            id: linkPhoto
+
+                            anchors { right: parent.right; rightMargin: 6; top: parent.top; topMargin: 6 }
+                            visible: linkCard.hasPhoto
+                            width: 64
+                            height: 64
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            smooth: true
+                            sourceSize.width: 128
+                            source: linkCard.info === null ? ""
+                                  : linkCard.info.photoPath !== "" ? "file://" + linkCard.info.photoPath
+                                  : linkCard.info.mini !== "" ? "data:image/jpeg;base64," + linkCard.info.mini : ""
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: page.linkActivated(linkCard.info.url)
+                        }
                     }
                     // Reactions: the user's own ones filled; a click puts or takes one back.
                     Flow {
