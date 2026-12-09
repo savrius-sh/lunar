@@ -2050,7 +2050,10 @@ fn gif_item(gif: &types::Animation) -> PickerItem {
     PickerItem {
         file_id: gif.animation.id,
         file: FileState::of(&gif.animation),
-        image: gif.thumbnail.as_ref().map(|t| FileState::of(&t.file)).unwrap_or_default(),
+        // Often an MPEG-4 thumbnail, which an image cannot show: then the
+        // minithumbnail stands in until the GIF itself plays.
+        image: gif.thumbnail.as_ref().filter(|t| readable_thumbnail(t)).map(|t| FileState::of(&t.file)).unwrap_or_default(),
+        animated: true,
         mini: gif.minithumbnail.as_ref().map(|m| m.data.clone()).unwrap_or_default(),
         width: gif.width,
         height: gif.height,
@@ -4032,14 +4035,19 @@ async fn run_chat_command(
                 PickerTab { id: SAVED_GIFS, ..Default::default() },
             ];
             for set in &sets.sets {
-                let image = set.thumbnail.as_ref().map(|t| FileState::of(&t.file));
-                // Sets without their own picture show their first sticker.
+                // Animated sets often have a TGS or WEBM picture, which an image
+                // cannot show: those, and sets without one, show their first
+                // sticker's still (or the sticker itself when it is a WEBP).
+                let image = set.thumbnail.as_ref().filter(|t| readable_thumbnail(t)).map(|t| FileState::of(&t.file));
                 let image = match image {
                     Some(image) => image,
                     None => match functions::get_sticker_set(set.id, client_id).await {
-                        Ok(tdlib_rs::enums::StickerSet::StickerSet(full)) => {
-                            full.stickers.first().map(|s| sticker_item(s).image).unwrap_or_default()
-                        }
+                        Ok(tdlib_rs::enums::StickerSet::StickerSet(full)) => full
+                            .stickers
+                            .first()
+                            .map(sticker_item)
+                            .map(|item| if item.image.id == 0 && !item.animated { item.file } else { item.image })
+                            .unwrap_or_default(),
                         Err(_) => FileState::default(),
                     },
                 };

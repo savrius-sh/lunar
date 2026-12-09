@@ -16,6 +16,8 @@ Item {
     property var theme
     // The MessageModel: downloads and TGS conversion.
     property var chat
+    // GIFs fill their cell; stickers keep their shape.
+    property bool crop: false
     readonly property bool play: item.animated && item.filePath !== "" && theme.autoplayMedia
     property var lottieItem: null
 
@@ -82,7 +84,7 @@ Item {
 
         anchors.fill: parent
         visible: !moving.visible && (cell.lottieItem === null || cell.lottieItem.status !== 2)
-        fillMode: Image.PreserveAspectFit
+        fillMode: cell.crop ? Image.PreserveAspectCrop : Image.PreserveAspectFit
         asynchronous: true
         smooth: true
         mipmap: true
@@ -92,7 +94,7 @@ Item {
               : cell.item.mini !== "" ? "data:image/jpeg;base64," + cell.item.mini : ""
     }
 
-    // A WEBM sticker, muted and looping.
+    // A WEBM sticker or a GIF (an MP4), muted and looping.
     Loader {
         id: moving
 
@@ -115,7 +117,7 @@ Item {
                 id: output
 
                 anchors.fill: parent
-                fillMode: VideoOutput.PreserveAspectFit
+                fillMode: cell.crop ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
             }
         }
     }

@@ -3503,8 +3503,6 @@ Item {
                 width: pickerGrid.cellWidth
                 height: pickerGrid.cellHeight
                 padding: 3
-                // GIFs show their still; stickers load in PickerSticker.
-                Component.onCompleted: if (picker.gifs && modelData.imagePath === "" && modelData.imageId !== 0) messages.download(modelData.imageId)
                 onClicked: {
                     if (isEmoji) {
                         input.insert(input.cursorPosition, modelData);
@@ -3533,24 +3531,14 @@ Item {
                     }
                     Loader {
                         anchors.fill: parent
-                        active: !cell.isEmoji && !picker.gifs
+                        active: !cell.isEmoji
 
                         sourceComponent: PickerSticker {
                             item: cell.modelData
                             theme: page.theme
                             chat: messages
+                            crop: picker.gifs
                         }
-                    }
-                    Image {
-                        anchors.fill: parent
-                        visible: picker.gifs
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        smooth: true
-                        sourceSize.width: 160
-                        source: cell.isEmoji ? ""
-                              : cell.modelData.imagePath !== "" ? "file://" + cell.modelData.imagePath
-                              : cell.modelData.mini !== "" ? "data:image/jpeg;base64," + cell.modelData.mini : ""
                     }
                 }
             }
