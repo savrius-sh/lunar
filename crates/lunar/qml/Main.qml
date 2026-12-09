@@ -16,6 +16,9 @@ ApplicationWindow {
 
     // Logged in and allowed to: closing hides instead of quitting.
     readonly property bool keepRunning: tg.authState === "ready" && (!app.item || app.item.runInBackground)
+    // "Quit" from the tray. Qt quits by closing every window first and gives up
+    // if one refuses, so the window must not hide itself then.
+    property bool quitting: false
 
     function showWindow() {
         window.show();
@@ -30,7 +33,7 @@ ApplicationWindow {
     visible: !desktop.startHidden
     title: "Lunar"
     onClosing: close => {
-        if (window.keepRunning) {
+        if (window.keepRunning && !window.quitting) {
             close.accepted = false;
             window.hide();
         }
@@ -71,7 +74,10 @@ ApplicationWindow {
             Platform.MenuSeparator {}
             Platform.MenuItem {
                 text: qsTr("Quit")
-                onTriggered: Qt.quit()
+                onTriggered: {
+                    window.quitting = true;
+                    Qt.quit();
+                }
             }
         }
     }
