@@ -295,6 +295,8 @@ pub struct ChatRow {
     /// Where the chat is: the main list, folders, the archive.
     pub positions: Vec<ListPosition>,
     pub is_channel: bool,
+    /// Text typed but not sent, on one line; "" for none.
+    pub draft: String,
 }
 
 /// The main chat list.
@@ -1727,6 +1729,8 @@ pub enum ChatEvent {
     MessageMenu { id: i64, can_delete: bool, can_delete_for_all: bool, can_edit: bool, link: String },
     /// A message was edited (its new content comes as `Edited`).
     MarkedEdited(i64),
+    /// The draft left in this chat (or topic), as markdown: after opening.
+    Draft(String),
     /// A message's text as markdown, to edit it (`ChatHandle::load_edit_text`).
     EditText { id: i64, text: String },
     /// Emoji the user may react with to a message, most used first.
@@ -1835,6 +1839,8 @@ enum ChatCommand {
     LoadTopics,
     /// Answered by `ChatEvent::EditText`.
     LoadEditText(i64),
+    /// Keeps what is typed (markdown) as the chat's draft; "" removes it.
+    SaveDraft { text: String, reply_to: i64 },
     /// New text (markdown) for a message, or new caption for media.
     Edit { id: i64, text: String },
 }
@@ -2170,6 +2176,11 @@ impl ChatHandle {
         self.request(ChatCommand::Download(file_id));
     }
 
+    /// Keeps typed text as the draft, synced to other devices; "" drops it.
+    pub fn save_draft(&self, text: String, reply_to: i64) {
+        self.request(ChatCommand::SaveDraft { text, reply_to });
+    }
+
     /// A message's text as markdown, to put in the field: `ChatEvent::EditText`.
     pub fn load_edit_text(&self, message_id: i64) {
         self.request(ChatCommand::LoadEditText(message_id));
@@ -2218,6 +2229,9 @@ struct ChatState {
     scope: usize,
     /// The chat's own setting, None while it follows the default.
     mute_for: Option<i32>,
+    draft: String,
+    /// When the draft was last changed (Unix time), 0 for none.
+    draft_date: i64,
 }
 
 impl ChatState {
@@ -2246,14 +2260,21 @@ impl ChatState {
                 .last_message
                 .as_ref()
                 .map_or(MessageKind::Text, |m| content(&m.content).0),
-            date: self.last_message.as_ref().map(|m| m.date as i64).unwrap_or(0),
+            // A newer draft dates the chat, as in Telegram.
+            date: self.last_message.as_ref().map(|m| m.date as i64).unwrap_or(0).max(self.draft_date),
             unread_count: self.unread_count,
             is_muted: self.muted(scope_muted),
             avatar: self.avatar.clone(),
             last_status: self.last_status(),
             positions: self.positions.clone(),
             is_channel: self.is_channel,
+            draft: self.draft.clone(),
         }
+    }
+
+    fn set_draft(&mut self, draft: &Option<types::DraftMessage>) {
+        self.draft = draft.as_ref().map(draft_line).unwrap_or_default();
+        self.draft_date = if self.draft.is_empty() { 0 } else { draft.as_ref().map_or(0, |d| d.date as i64) };
     }
 
     fn set_notify(&mut self, settings: &types::ChatNotificationSettings) {
@@ -2314,6 +2335,7 @@ async fn handle_updates(
                     ..Default::default()
                 };
                 state.set_notify(&chat.notification_settings);
+                state.set_draft(&chat.draft_message);
                 for position in &chat.positions {
                     state.set_position(position);
                 }
@@ -2329,6 +2351,14 @@ async fn handle_updates(
                 let avatar = chat_avatar(&shared, client_id, &u.photo);
                 shared.chat_avatars.lock().unwrap().insert(u.chat_id, avatar.clone());
                 chats.entry(u.chat_id).or_default().avatar = avatar;
+                Some(u.chat_id)
+            }
+            Update::ChatDraftMessage(u) => {
+                let state = chats.entry(u.chat_id).or_default();
+                state.set_draft(&u.draft_message);
+                for position in &u.positions {
+                    state.set_position(position);
+                }
                 Some(u.chat_id)
             }
             Update::ChatLastMessage(u) => {
@@ -3262,7 +3292,7 @@ async fn run_chat_command(
             Ok(())
         }
         ChatCommand::LoadInitial { focus } => {
-            let ReadState { last_read, last_id, read_outbox, unread_count } =
+            let ReadState { last_read, last_id, read_outbox, unread_count, draft } =
                 read_state(chat_id, topic, client_id).await?;
             let mut opened = ChatEvent::Opened {
                 messages: Vec::new(),
@@ -3324,8 +3354,15 @@ async fn run_chat_command(
             // Access first: a forum shows its topics, and must not mark the
             // messages behind them read.
             let access = chat_access(chat_id, client_id).await?;
+            let draft = match draft {
+                Some(text) => markdown(text, client_id).await,
+                None => String::new(),
+            };
             if let Some(listener) = shared.topic_listener(chat_id, topic) {
                 listener(ChatEvent::Access(access));
+                if !draft.is_empty() {
+                    listener(ChatEvent::Draft(draft));
+                }
                 // Nothing unread (or TDLib had nothing around it): open at the newest
                 // messages; the model asks for them with `LoadHistory`.
                 listener(opened);
@@ -3358,6 +3395,24 @@ async fn run_chat_command(
         ChatCommand::Seen(ids) => {
             let source = Some(history_source(topic));
             functions::view_messages(chat_id, ids, source, false, client_id).await
+        }
+        ChatCommand::SaveDraft { text, reply_to } => {
+            let draft = if text.trim().is_empty() {
+                None
+            } else {
+                Some(types::DraftMessage {
+                    reply_to: reply_input(reply_to),
+                    date: 0,
+                    input_message_text: InputMessageContent::InputMessageText(types::InputMessageText {
+                        text: formatted(text, client_id).await,
+                        link_preview_options: None,
+                        clear_draft: false,
+                    }),
+                    effect_id: 0,
+                    suggested_post_info: None,
+                })
+            };
+            functions::set_chat_draft_message(chat_id, topic_input(topic), draft, client_id).await
         }
         ChatCommand::LoadEditText(message_id) => {
             let tdlib_rs::enums::Message::Message(message) = functions::get_message(chat_id, message_id, client_id).await?;
@@ -3688,6 +3743,32 @@ struct ReadState {
     last_id: i64,
     read_outbox: i64,
     unread_count: i32,
+    /// The draft's text.
+    draft: Option<types::FormattedText>,
+}
+
+/// A draft's text, if it is text.
+fn draft_text(draft: &Option<types::DraftMessage>) -> Option<types::FormattedText> {
+    match &draft.as_ref()?.input_message_text {
+        InputMessageContent::InputMessageText(t) => Some(t.text.clone()),
+        _ => None,
+    }
+}
+
+/// A draft on one line, for the chat list.
+fn draft_line(draft: &types::DraftMessage) -> String {
+    match &draft.input_message_text {
+        InputMessageContent::InputMessageText(t) => t.text.text.split_whitespace().collect::<Vec<_>>().join(" "),
+        _ => String::new(),
+    }
+}
+
+/// Formatted text back as the markdown `formatted` reads.
+async fn markdown(text: types::FormattedText, client_id: i32) -> String {
+    match functions::get_markdown_text(text.clone(), client_id).await {
+        Ok(tdlib_rs::enums::FormattedText::FormattedText(md)) => md.text,
+        Err(_) => text.text,
+    }
 }
 
 async fn read_state(chat_id: i64, topic: i32, client_id: i32) -> Result<ReadState, types::Error> {
@@ -3698,6 +3779,7 @@ async fn read_state(chat_id: i64, topic: i32, client_id: i32) -> Result<ReadStat
             last_id: t.last_message.as_ref().map_or(0, |m| m.id),
             read_outbox: t.last_read_outbox_message_id,
             unread_count: t.unread_count,
+            draft: draft_text(&t.draft_message),
         });
     }
     let tdlib_rs::enums::Chat::Chat(chat) = functions::get_chat(chat_id, client_id).await?;
@@ -3706,6 +3788,7 @@ async fn read_state(chat_id: i64, topic: i32, client_id: i32) -> Result<ReadStat
         last_id: chat.last_message.as_ref().map_or(0, |m| m.id),
         read_outbox: chat.last_read_outbox_message_id,
         unread_count: chat.unread_count,
+        draft: draft_text(&chat.draft_message),
     })
 }
 

@@ -55,16 +55,23 @@ Item {
     onShowTopicsChanged: if (showTopics) messages.loadTopics()
 
     function openTopic(topic) {
+        flushDraft();
+        setInput("");
         topicName = topic.name;
         replyTo = null;
+        editing = null;
         messages.openTopic(topic.id);
     }
     // Back: from a topic to the topics, from there out of the chat.
     function goBack() {
-        if (messages.topicId !== 0)
+        if (messages.topicId !== 0) {
+            flushDraft();
+            setInput("");
+            editing = null;
             messages.openTopic(0);
-        else
+        } else {
             page.back();
+        }
     }
     // At the end of a read channel: the next one with unread posts, or null.
     property var nextChannel: null
@@ -144,6 +151,39 @@ Item {
     // Our message being edited: {id, preview}, or null. Its text (as markdown)
     // goes into the field once `editTextReady` brings it.
     property var editing: null
+    // What the field held before editing began: it comes back afterwards.
+    property string textBeforeEdit: ""
+
+    // Drafts: what is typed is kept as the chat's draft (TDLib syncs it to other
+    // devices) a moment after typing stops, and right away when leaving the chat.
+    // `quiet` marks changes made by Lunar itself, which are not typing.
+    property bool quiet: false
+
+    function setInput(text) {
+        quiet = true;
+        input.text = text;
+        input.cursorPosition = input.length;
+        quiet = false;
+    }
+    function flushDraft() {
+        if (!draftTimer.running)
+            return;
+        draftTimer.stop();
+        messages.saveDraft(input.text, replyTo !== null ? replyTo.id : 0);
+    }
+    Timer {
+        id: draftTimer
+
+        interval: 1200
+        onTriggered: messages.saveDraft(input.text, page.replyTo !== null ? page.replyTo.id : 0)
+    }
+    Connections {
+        target: messages
+        function onDraftReady(text) {
+            if (input.text === "" && page.editing === null)
+                page.setInput(text);
+        }
+    }
 
     function startEdit(id) {
         if (id === 0)
@@ -156,16 +196,17 @@ Item {
         if (editing === null)
             return;
         editing = null;
-        input.clear();
+        setInput(textBeforeEdit);
     }
     Connections {
         target: messages
         function onEditTextReady(messageId, text) {
             if (page.editing === null || page.editing.id !== messageId)
                 return;
+            page.flushDraft();
+            page.textBeforeEdit = input.text;
             page.editing = { id: messageId, preview: text };
-            input.text = text;
-            input.cursorPosition = input.length;
+            page.setInput(text);
             input.forceActiveFocus();
         }
     }
@@ -176,13 +217,15 @@ Item {
                 return;
             messages.editMessage(editing.id, input.text);
             editing = null;
-            input.clear();
+            setInput(textBeforeEdit);
             return;
         }
         if (input.text.trim().length === 0 || (access !== null && !access.canSend))
             return;
         messages.send(input.text, replyTo !== null ? replyTo.id : 0);
-        input.clear();
+        // Sending clears the draft in TDLib.
+        draftTimer.stop();
+        setInput("");
         replyTo = null;
         list.positionViewAtBeginning();
     }
@@ -335,8 +378,10 @@ Item {
 
     // Another chat picked in the sidebar: same page, new history, empty draft.
     onChatIdChanged: {
+        // The model still holds the chat being left: its draft goes there.
+        flushDraft();
         Qt.callLater(page.reopen);
-        input.clear();
+        setInput("");
         replyTo = null;
         editing = null;
         input.forceActiveFocus();
@@ -1433,6 +1478,9 @@ Item {
 
             TextArea {
                 id: input
+
+                // Typing (not editing a sent message) updates the draft.
+                onTextChanged: if (!page.quiet && page.editing === null) draftTimer.restart()
 
                 focus: true
                 wrapMode: TextEdit.Wrap

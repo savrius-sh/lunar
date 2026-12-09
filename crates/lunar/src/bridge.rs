@@ -423,6 +423,8 @@ const ROLE_AVATAR_MINI: i32 = 264;
 const ROLE_AVATAR_ID: i32 = 265;
 const ROLE_LAST_STATUS: i32 = 266;
 const ROLE_MUTED: i32 = 267;
+/// Text typed there but not sent; "" for none.
+const ROLE_DRAFT: i32 = 268;
 
 pub struct TgClientRust {
     auth_state: QString,
@@ -1081,6 +1083,7 @@ impl qobject::TgClient {
             ROLE_AVATAR_ID => QVariant::from(&row.avatar.file.id),
             ROLE_LAST_STATUS => QVariant::from(&(row.last_status as i32)),
             ROLE_MUTED => QVariant::from(&row.is_muted),
+            ROLE_DRAFT => QVariant::from(&QString::from(&row.draft)),
             _ => QVariant::default(),
         }
     }
@@ -1099,6 +1102,7 @@ impl qobject::TgClient {
         roles.insert(ROLE_AVATAR_ID, QByteArray::from("avatarId"));
         roles.insert(ROLE_LAST_STATUS, QByteArray::from("lastStatus"));
         roles.insert(ROLE_MUTED, QByteArray::from("isMuted"));
+        roles.insert(ROLE_DRAFT, QByteArray::from("draft"));
         roles
     }
 }

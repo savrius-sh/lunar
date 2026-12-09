@@ -63,6 +63,10 @@ Item {
             + escape(text.slice(at + query.length));
     }
 
+    function escapeHtml(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
     // Today: 14:05. This week: Mon. Older: 03.11.
     function formatDate(unix) {
         if (!unix)
@@ -384,6 +388,7 @@ Item {
             // 0 the last message is not ours, 1 sent, 2 read, 3 sending, 4 failed.
             required property int lastStatus
             required property bool isMuted
+            required property string draft
 
             // Pictures normally arrive on their own; a row that comes into view
             // without one asks again (a failed or never-started download).
@@ -461,8 +466,11 @@ Item {
                     elide: Text.ElideRight
                     font.pixelSize: 14
                     maximumLineCount: 1
-                    textFormat: Text.PlainText
-                    text: page.theme.messageText(row.lastKind, row.lastMessage)
+                    // A draft shows instead of the last message, in red, as in Telegram.
+                    textFormat: row.draft !== "" ? Text.StyledText : Text.PlainText
+                    text: row.draft !== ""
+                          ? "<font color=\"" + page.theme.danger + "\">" + qsTr("Draft:") + "</font> " + page.escapeHtml(row.draft)
+                          : page.theme.messageText(row.lastKind, row.lastMessage)
                 }
                 // Pinned chats without unread messages show a pin where the badge goes.
                 Icon {

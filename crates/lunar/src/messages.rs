@@ -81,6 +81,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openTopic"]
         fn open_topic(self: Pin<&mut MessageModel>, topic_id: i32);
+        /// Keeps typed text (markdown) as the chat's draft; "" drops it.
+        #[qinvokable]
+        #[cxx_name = "saveDraft"]
+        fn save_draft(self: Pin<&mut MessageModel>, text: &QString, reply_to: i64);
         /// Asks for a message's text as markdown; `editTextReady` follows.
         #[qinvokable]
         #[cxx_name = "loadEditText"]
@@ -205,6 +209,10 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "focusAt"]
         fn focus_at(self: Pin<&mut MessageModel>, row: i32, message_id: i64);
+        /// After opening: the draft left in this chat, as markdown.
+        #[qsignal]
+        #[cxx_name = "draftReady"]
+        fn draft_ready(self: Pin<&mut MessageModel>, text: &QString);
         /// After `loadEditText()`: the message's text as markdown.
         #[qsignal]
         #[cxx_name = "editTextReady"]
@@ -409,6 +417,12 @@ impl qobject::MessageModel {
         }
         let chat_id = self.chat_id;
         self.as_mut().show(chat_id, topic_id, 0);
+    }
+
+    fn save_draft(self: Pin<&mut Self>, text: &QString, reply_to: i64) {
+        if let Some(chat) = &self.chat {
+            chat.save_draft(text.to_string(), reply_to);
+        }
     }
 
     fn load_edit_text(self: Pin<&mut Self>, message_id: i64) {
@@ -797,6 +811,9 @@ impl qobject::MessageModel {
                     message.edited = true;
                     self.replace_item(at, message);
                 }
+            }
+            ChatEvent::Draft(text) => {
+                self.as_mut().draft_ready(&QString::from(&text));
             }
             ChatEvent::EditText { id, text } => {
                 self.as_mut().edit_text_ready(id, &QString::from(&text));
