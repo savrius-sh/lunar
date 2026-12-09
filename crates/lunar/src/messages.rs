@@ -199,6 +199,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "deleteMessage"]
         fn delete_message(self: Pin<&mut MessageModel>, message_id: i64, revoke: bool);
+        /// Deletes messages by id ("1,2,3"); `revoke` wherever that is allowed.
+        #[qinvokable]
+        #[cxx_name = "deleteMessages"]
+        fn delete_messages(self: Pin<&mut MessageModel>, message_ids: &QString, revoke: bool);
         /// Joins the open group or channel; `access` follows.
         #[qinvokable]
         fn join(self: Pin<&mut MessageModel>);
@@ -774,6 +778,13 @@ impl qobject::MessageModel {
         let Some((g, _)) = self.find(message_id) else { return };
         let ids: Vec<i64> = self.rows[g].items.iter().map(|m| m.id).collect();
         if let Some(chat) = &self.chat {
+            chat.delete(ids, revoke);
+        }
+    }
+
+    fn delete_messages(self: Pin<&mut Self>, message_ids: &QString, revoke: bool) {
+        let ids: Vec<i64> = message_ids.to_string().split(',').filter_map(|id| id.trim().parse().ok()).collect();
+        if let (Some(chat), false) = (&self.chat, ids.is_empty()) {
             chat.delete(ids, revoke);
         }
     }

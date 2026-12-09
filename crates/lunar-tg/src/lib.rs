@@ -3541,7 +3541,32 @@ async fn run_chat_command(
             }
             Ok(())
         }
-        ChatCommand::Delete { ids, revoke } => functions::delete_messages(chat_id, ids, revoke, client_id).await,
+        ChatCommand::Delete { ids, revoke } => {
+            // A selection may mix messages deletable for everyone with ones that
+            // are only the user's to remove, and ones not theirs at all.
+            let mut everyone = Vec::new();
+            let mut own = Vec::new();
+            for id in ids {
+                match functions::get_message_properties(chat_id, id, client_id).await {
+                    Ok(tdlib_rs::enums::MessageProperties::MessageProperties(p)) => {
+                        if revoke && p.can_be_deleted_for_all_users {
+                            everyone.push(id);
+                        } else if p.can_be_deleted_only_for_self || p.can_be_deleted_for_all_users {
+                            own.push(id);
+                        }
+                    }
+                    // Not sent yet, or already gone: try anyway.
+                    Err(_) => own.push(id),
+                }
+            }
+            if !everyone.is_empty() {
+                functions::delete_messages(chat_id, everyone, true, client_id).await?;
+            }
+            if !own.is_empty() {
+                functions::delete_messages(chat_id, own, false, client_id).await?;
+            }
+            Ok(())
+        }
         ChatCommand::Join => {
             functions::join_chat(chat_id, client_id).await?;
             let access = chat_access(chat_id, client_id).await?;

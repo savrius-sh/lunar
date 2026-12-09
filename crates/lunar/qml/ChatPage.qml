@@ -148,6 +148,25 @@ Item {
 
     // The message being answered: {id, sender, kind, text}, or null.
     property var replyTo: null
+    // Selected messages, by the id of their row: {ids: "1,2", sender, text}.
+    property var selected: ({})
+    readonly property int selectedCount: Object.keys(selected).length
+    readonly property bool selecting: selectedCount > 0
+
+    function toggleSelected(key, entry) {
+        const next = Object.assign({}, selected);
+        if (next[key] !== undefined)
+            delete next[key];
+        else
+            next[key] = entry;
+        selected = next;
+    }
+    function clearSelection() { selected = {}; }
+    // Oldest first, as they are read.
+    function selectedEntries() {
+        return Object.keys(selected).sort((a, b) => Number(a) - Number(b)).map(k => selected[k]);
+    }
+    function selectedIds() { return selectedEntries().map(e => e.ids).join(","); }
     // Members for the "@word" before the cursor (groups only), and the chosen row.
     readonly property var memberHints: messages.members !== "" ? JSON.parse(messages.members) : []
     property int memberAt: 0
@@ -410,6 +429,7 @@ Item {
         // The model still holds the chat being left: its draft goes there.
         flushDraft();
         pinnedAt = 0;
+        clearSelection();
         Qt.callLater(page.reopen);
         setInput("");
         replyTo = null;
@@ -565,6 +585,101 @@ Item {
                     : messages.topicId !== 0 ? page.title
                     : page.showTopics ? qsTr("%n topic(s)", "", page.topics.length)
                     : page.peerText
+            }
+        }
+    }
+
+    // With messages selected: their count and what to do with them, over the header.
+    Rectangle {
+        id: selectionBar
+
+        anchors.fill: header
+        visible: page.selecting
+        z: 3
+        color: page.theme.bg
+
+        Shortcut {
+            sequence: "Escape"
+            enabled: page.selecting
+            onActivated: page.clearSelection()
+        }
+
+        ToolButton {
+            id: cancelSelection
+
+            anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
+            width: 44
+            height: 44
+            Accessible.name: qsTr("Cancel")
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Cancel")
+            onClicked: page.clearSelection()
+
+            contentItem: Item {
+                Icon {
+                    anchors.centerIn: parent
+                    name: "close"
+                    color: page.theme.fg
+                }
+            }
+            background: Rectangle {
+                radius: 22
+                color: cancelSelection.hovered ? page.theme.surfaceHover : "transparent"
+            }
+        }
+        Text {
+            anchors { left: cancelSelection.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
+            color: page.theme.fg
+            font.pixelSize: 16
+            font.weight: Font.DemiBold
+            text: qsTr("%n selected", "", page.selectedCount)
+        }
+        Row {
+            anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+            spacing: 6
+
+            Repeater {
+                model: [
+                    { key: "copy", label: qsTr("Copy") },
+                    { key: "forward", label: qsTr("Forward") },
+                    { key: "delete", label: qsTr("Delete") }
+                ]
+
+                Button {
+                    id: selectionAction
+
+                    required property var modelData
+
+                    flat: true
+                    text: modelData.label
+                    contentItem: Text {
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: selectionAction.modelData.key === "delete" ? page.theme.danger : page.theme.accent
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                        text: selectionAction.text
+                    }
+                    onClicked: {
+                        if (modelData.key === "copy") {
+                            const entries = page.selectedEntries();
+                            clipboard.copyText(entries.length === 1 ? entries[0].text
+                                               : entries.map(e => e.sender + ":\n" + e.text).join("\n\n"));
+                            page.clearSelection();
+                        } else if (modelData.key === "forward") {
+                            forwardPicker.openFor(page.selectedIds());
+                        } else {
+                            deleteConfirm.manyIds = page.selectedIds();
+                            deleteConfirm.manyCount = page.selectedCount;
+                            deleteConfirm.forAll = true;
+                            deleteConfirm.open();
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 10
+                        color: selectionAction.hovered ? page.theme.surfaceHover : "transparent"
+                    }
+                }
             }
         }
     }
@@ -1091,6 +1206,29 @@ Item {
             width: ListView.view.width
             height: bubble.y + bubble.height
 
+            // Selected: tinted, and clicks select or unselect instead.
+            Rectangle {
+                anchors { left: parent.left; right: parent.right; top: bubble.top; topMargin: -2; bottom: parent.bottom; bottomMargin: -2 }
+                visible: page.selected[String(bubbleRow.captionId)] !== undefined
+                color: page.theme.accent
+                opacity: 0.14
+            }
+            MouseArea {
+                anchors { left: parent.left; right: parent.right; top: bubble.top; bottom: parent.bottom }
+                z: 10
+                enabled: page.selecting
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: page.toggleSelected(String(bubbleRow.captionId), bubbleRow.selectionEntry())
+            }
+            function selectionEntry() {
+                return {
+                    ids: isAlbum ? albumItems.map(item => item.id).join(",") : String(messageId),
+                    sender: isOutgoing ? qsTr("You") : senderName !== "" ? senderName : page.title,
+                    text: hasMedia ? text : page.theme.messageText(kind, text),
+                    outgoing: isOutgoing
+                };
+            }
+
             // The message picked in search flashes once it is in view.
             Rectangle {
                 anchors { fill: parent; topMargin: -2; bottomMargin: -2 }
@@ -1193,8 +1331,13 @@ Item {
                 // Right click: the message menu (copy, link, delete). Reactions
                 // come from the button beside the bubble and the chips under it.
                 TapHandler {
+                    acceptedModifiers: Qt.ControlModifier
+                    enabled: bubbleRow.canReact && !page.selecting
+                    onTapped: page.toggleSelected(String(bubbleRow.captionId), bubbleRow.selectionEntry())
+                }
+                TapHandler {
                     acceptedButtons: Qt.RightButton
-                    enabled: bubbleRow.canReact
+                    enabled: bubbleRow.canReact && !page.selecting
                     onTapped: messageMenu.openFor(bubbleRow.captionId, bubbleRow.hasMedia ? bubbleRow.text
                                                   : page.theme.messageText(bubbleRow.kind, bubbleRow.text),
                                                   {
@@ -2200,6 +2343,8 @@ Item {
         // For "Reply": what the quote shows. For "Forward": every message of an album.
         property var quote: null
         property string forwardIds: ""
+        // What "Select" adds.
+        readonly property var entry: ({ ids: forwardIds, sender: quote !== null ? quote.sender : "", text: text })
 
         function openFor(id, text, quote, forwardIds) {
             messageId = id;
@@ -2252,6 +2397,10 @@ Item {
             onTriggered: page.startEdit(messageMenu.messageId)
         }
         MenuItem {
+            text: qsTr("Select")
+            onTriggered: page.toggleSelected(String(messageMenu.messageId), messageMenu.entry)
+        }
+        MenuItem {
             text: messageMenu.props !== null && messageMenu.props.isPinned ? qsTr("Unpin") : qsTr("Pin")
             visible: messageMenu.props !== null && messageMenu.props.canPin === true
             height: visible ? implicitHeight : 0
@@ -2281,6 +2430,7 @@ Item {
             palette.text: page.theme.danger
             palette.buttonText: page.theme.danger
             onTriggered: {
+                deleteConfirm.manyIds = "";
                 deleteConfirm.messageId = messageMenu.messageId;
                 deleteConfirm.forAll = messageMenu.props.canDeleteForAll;
                 deleteConfirm.open();
@@ -2378,6 +2528,7 @@ Item {
                     onClicked: {
                         messages.forward(forwardPicker.ids, target.chatId, forwardComment.text);
                         forwardPicker.close();
+                        page.clearSelection();
                     }
                     background: Rectangle {
                         color: target.hovered ? page.theme.surfaceHover : "transparent"
@@ -2497,13 +2648,16 @@ Item {
         property real messageId: 0
         // Whether "for everyone" is possible here.
         property bool forAll: false
+        // Deleting the selection: these ids instead of `messageId`.
+        property string manyIds: ""
+        property int manyCount: 0
 
         // The middle of the window, not of the chat pane.
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(360, page.width - 40)
         modal: true
-        title: qsTr("Delete message?")
+        title: manyIds !== "" ? qsTr("Delete %n message(s)?", "", manyCount) : qsTr("Delete message?")
         standardButtons: Dialog.Cancel | Dialog.Ok
         // Qt's own button names come untranslated: ours instead.
         onAboutToShow: {
@@ -2521,7 +2675,14 @@ Item {
             radius: 14
             color: page.theme.surface
         }
-        onAccepted: messages.deleteMessage(messageId, forAll && revokeBox.checked)
+        onAccepted: {
+            if (manyIds !== "") {
+                messages.deleteMessages(manyIds, forAll && revokeBox.checked);
+                page.clearSelection();
+            } else {
+                messages.deleteMessage(messageId, forAll && revokeBox.checked);
+            }
+        }
 
         CheckBox {
             id: revokeBox
