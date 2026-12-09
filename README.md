@@ -118,7 +118,7 @@ Preview frames come from `ffmpeg`. Lunar fetches the first megabyte of the video
 
 `Main.qml` holds the window, the tray icon and `TgClient`. `App.qml` holds the theme and settings, and switches between the login page and the main screen. The main screen has the chat list on the left and one `ChatPage` on the right; below 720 px wide only one of them is visible. Menu sections open in a modal window (`SectionPage.qml`). Icons are SVG paths drawn by `Icon.qml`.
 
-On startup Lunar writes `~/.local/share/applications/lunar.desktop` and its icon, so that Wayland compositors and panels can show it. With background mode on, closing the window hides it to the tray. Launch at login uses `~/.config/autostart`.
+On startup Lunar writes `~/.local/share/applications/lunar.desktop` and its icon, so that Wayland compositors and panels can show it. With background mode on, closing the window hides it to the tray. Launch at login uses `~/.config/autostart`. Only one Lunar runs per data folder, since TDLib locks its database: launching it again shows the running window instead. The two find each other through `instance.sock` in the data folder (`instance.rs`).
 
 ## What's next
 

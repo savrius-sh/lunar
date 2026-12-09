@@ -5,6 +5,7 @@
 //!     desktop.startHidden          // launched with --hidden (at login): stay in the tray
 //!     desktop.autostart            // a login entry exists
 //!     desktop.setAutostart(true)   // ~/.config/autostart/lunar.desktop, runs `lunar --hidden`
+//!     onShowRequested: …           // Lunar was launched again: show the window
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -19,13 +20,21 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setAutostart"]
         fn set_autostart(self: Pin<&mut Desktop>, enabled: bool);
+
+        /// Lunar was started again while running (see `instance`).
+        #[qsignal]
+        #[cxx_name = "showRequested"]
+        fn show_requested(self: Pin<&mut Desktop>);
     }
+
+    impl cxx_qt::Threading for Desktop {}
+    impl cxx_qt::Initialize for Desktop {}
 }
 
 use core::pin::Pin;
 use std::path::PathBuf;
 
-use cxx_qt::CxxQtType;
+use cxx_qt::{CxxQtType, Threading};
 
 /// Command-line flag: start with the window hidden (only the tray icon).
 pub const HIDDEN_FLAG: &str = "--hidden";
@@ -48,6 +57,15 @@ impl Default for DesktopRust {
             start_hidden: std::env::args().any(|a| a == HIDDEN_FLAG),
             autostart: autostart_file().is_some_and(|f| f.exists()),
         }
+    }
+}
+
+impl cxx_qt::Initialize for qobject::Desktop {
+    fn initialize(self: Pin<&mut Self>) {
+        let qt_thread = self.qt_thread();
+        crate::instance::listen(move || {
+            let _ = qt_thread.queue(|desktop| desktop.show_requested());
+        });
     }
 }
 

@@ -47,6 +47,9 @@ ApplicationWindow {
 
     Desktop {
         id: desktop
+
+        // Lunar was launched again: bring this window back instead.
+        onShowRequested: window.showWindow()
     }
 
     Platform.SystemTrayIcon {

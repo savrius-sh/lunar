@@ -3,12 +3,19 @@ mod clipboard;
 mod bridge;
 mod desktop;
 mod dev;
+mod instance;
 mod messages;
 mod qttranslations;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
 fn main() {
+    // Already running: that copy shows its window, this one is not needed.
+    let quiet = std::env::args().any(|a| a == desktop::HIDDEN_FLAG);
+    if let instance::Claim::Other = instance::claim(quiet) {
+        return;
+    }
+
     // The QML uses Basic controls restyled by hand; keep them independent of the
     // desktop's Qt style (qt6ct, Kvantum...).
     if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
@@ -41,6 +48,7 @@ fn main() {
     }
     // The window is gone: let TDLib flush its databases before the process ends.
     drop(engine);
+    instance::release();
     if let Some(backend) = lunar_tg::backend() {
         backend.shutdown(std::time::Duration::from_secs(3));
     }
