@@ -4379,13 +4379,24 @@ async fn privacy(client_id: i32) -> Result<Vec<PrivacyRow>, types::Error> {
 
 /// The main block list (not the stories one), up to Telegram's page of 100.
 async fn blocked(shared: &Arc<Shared>, client_id: i32) -> Result<Vec<BlockedRow>, types::Error> {
-    let tdlib_rs::enums::MessageSenders::MessageSenders(found) =
-        functions::get_blocked_message_senders(tdlib_rs::enums::BlockList::Main, 0, 100, client_id).await?;
+    // TDLib gives at most 100 a time: page through all of them.
+    const PAGE: i32 = 100;
+    let mut senders = Vec::new();
+    loop {
+        let tdlib_rs::enums::MessageSenders::MessageSenders(page) =
+            functions::get_blocked_message_senders(tdlib_rs::enums::BlockList::Main, senders.len() as i32, PAGE, client_id).await?;
+        let got = page.senders.len();
+        senders.extend(page.senders);
+        if got < PAGE as usize || senders.len() >= page.total_count as usize {
+            break;
+        }
+    }
     let mut rows = Vec::new();
-    for sender in found.senders {
+    for sender in senders {
         match sender {
             MessageSender::User(u) => {
-                let User::User(user) = functions::get_user(u.user_id, client_id).await?;
+                // One that cannot be read is left out, not the whole list.
+                let Ok(User::User(user)) = functions::get_user(u.user_id, client_id).await else { continue };
                 rows.push(BlockedRow {
                     id: u.user_id,
                     is_user: true,
