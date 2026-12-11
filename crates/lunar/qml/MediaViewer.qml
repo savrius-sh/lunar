@@ -28,8 +28,12 @@ Rectangle {
     // Where the viewer lives when not full screen, and how the window was.
     property Item home: null
     property int windowWas: Window.Windowed
-    // Controls are on screen: always, except in full screen while the mouse rests.
+    // Controls are on screen: always, except in full screen while the mouse
+    // rests away from them and a video plays.
     property bool controlsShown: true
+    readonly property bool keepControls: !fullScreen || seekHover.hovered || toolsHover.hovered || seek.pressed
+                                         || (isVideo && player.playbackState !== MediaPlayer.PlayingState)
+    onKeepControlsChanged: poke()
     readonly property int margin: fullScreen ? 0 : 48
 
     function setFullScreen(on) {
@@ -114,7 +118,7 @@ Rectangle {
         id: idle
 
         interval: 2500
-        onTriggered: viewer.controlsShown = !viewer.fullScreen
+        onTriggered: viewer.controlsShown = viewer.keepControls
     }
 
     MouseArea {
@@ -187,6 +191,8 @@ Rectangle {
         visible: viewer.isVideo && viewer.kind !== "animation" && player.duration > 0 && viewer.controlsShown
         height: 28
 
+        HoverHandler { id: seekHover }
+
         Text {
             id: timeText
 
@@ -255,6 +261,8 @@ Rectangle {
         anchors { top: parent.top; right: parent.right; margins: 8 }
         visible: viewer.controlsShown
         spacing: 4
+
+        HoverHandler { id: toolsHover }
 
         Repeater {
             model: [
