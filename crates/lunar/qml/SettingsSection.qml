@@ -567,6 +567,19 @@ Item {
                     onClicked: stack.push(privacyChoicePage, { setting: index })
                 }
             }
+
+            Band { Layout.topMargin: 8 }
+
+            Heading { text: qsTr("Deleted messages") }
+            ToggleRow {
+                Layout.fillWidth: true
+                theme: sectionView.theme
+                iconName: "trash"
+                text: qsTr("Keep deleted messages")
+                note: qsTr("Messages deleted by others stay in the chat, marked as deleted. Copies are kept only on this computer, for messages from the last 7 days that Lunar has received. Secret chats and self-destructing messages are never kept. Turning this off deletes the copies.")
+                on: sectionView.theme.keepDeleted
+                onFlipped: sectionView.theme.keepDeleted = !sectionView.theme.keepDeleted
+            }
         }
     }
 

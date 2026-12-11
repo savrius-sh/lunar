@@ -410,6 +410,8 @@ const ROLE_WAVEFORM: i32 = 288;
 const ROLE_LOTTIE: i32 = 289;
 /// Changed after it was sent ("edited" by the time).
 const ROLE_EDITED: i32 = 290;
+/// Deleted for good, shown from Lunar's copy.
+const ROLE_DELETED: i32 = 294;
 /// A link's preview card as JSON {url, site, title, description, photoId,
 /// photoPath, mini}; "" for none.
 const ROLE_LINK: i32 = 291;
@@ -1636,6 +1638,7 @@ impl qobject::MessageModel {
             ROLE_FORWARD => QVariant::from(&QString::from(&group.caption().forward_from)),
             ROLE_LOTTIE => QVariant::from(&row.media.as_ref().is_some_and(|m| m.lottie)),
             ROLE_EDITED => QVariant::from(&group.items.iter().any(|m| m.edited)),
+            ROLE_DELETED => QVariant::from(&group.items.iter().any(|m| m.deleted)),
             ROLE_POLL => {
                 let json = group.caption().poll.as_ref().map(|p| {
                     let options: Vec<serde_json::Value> = p
@@ -1725,6 +1728,7 @@ impl qobject::MessageModel {
         roles.insert(ROLE_WAVEFORM, QByteArray::from("waveform"));
         roles.insert(ROLE_LOTTIE, QByteArray::from("lottie"));
         roles.insert(ROLE_EDITED, QByteArray::from("edited"));
+        roles.insert(ROLE_DELETED, QByteArray::from("deleted"));
         roles.insert(ROLE_LINK, QByteArray::from("link"));
         roles.insert(ROLE_POLL, QByteArray::from("poll"));
         roles.insert(ROLE_BUTTONS, QByteArray::from("buttons"));

@@ -13,6 +13,7 @@ The source code is published under GPLv3, the license is available [here](LICENS
 * Search across chats and inside a chat, jump to a date
 * Group and channel administration: info, permissions, admins, members, invite link
 * Drafts synced with your other devices
+* Optionally keeps messages that others delete, marked as deleted
 * Profile, contacts, notifications, privacy, two-step verification, storage and devices
 * Tray icon and background mode
 * English and Ukrainian

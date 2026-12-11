@@ -6,6 +6,7 @@
 //! The crate has no Qt in it: the app (crates/lunar) queues events onto the Qt
 //! thread itself.
 
+pub mod kept;
 mod keys;
 pub mod stream;
 
@@ -1612,6 +1613,8 @@ pub enum Command {
     /// Deletes files not opened for `keep_days` days (0: keep) and the oldest ones
     /// past `max_bytes` (0: no limit). Quiet; run at start and now and then.
     TrimStorage { keep_days: i32, max_bytes: i64 },
+    /// Keep deleted messages readable (`kept`); off deletes what was kept.
+    KeepDeleted(bool),
     /// Chats, public chats and messages matching the text; answered by `Event::Search`.
     Search(String),
     /// A chat's profile, or a user's when `user_id` is not 0; answered by `Event::ChatInfo`.
@@ -1682,6 +1685,8 @@ pub struct MessageRow {
     pub forward_from: String,
     /// Changed after it was sent.
     pub edited: bool,
+    /// Deleted for good, shown from Lunar's copy (`kept`).
+    pub deleted: bool,
     /// The card for a link in the text, if Telegram made one.
     pub link: Option<LinkCard>,
     pub poll: Option<PollInfo>,
@@ -2742,6 +2747,7 @@ impl Shared {
             has_reply: matches!(message.reply_to, Some(tdlib_rs::enums::MessageReplyTo::Message(_))),
             forward_from: message.forward_info.as_ref().map(|f| self.origin_name(&f.origin)).unwrap_or_default(),
             edited: message.edit_date > 0,
+            deleted: kept::is_deleted(message.chat_id, message.id),
             link: link_card(&message.content),
             poll: poll_info(&message.content),
             buttons: bot_buttons(&message.reply_markup),
@@ -3357,6 +3363,7 @@ async fn handle_updates(
                 None
             }
             Update::NewMessage(u) => {
+                kept::remember(&u.message);
                 // Read only once it is on screen: see `ChatCommand::View`.
                 let topic = shared.open_topic(u.message.chat_id);
                 if topic != 0 && !in_topic(&u.message, topic) {
@@ -3370,6 +3377,7 @@ async fn handle_updates(
                 None
             }
             Update::MessageSendSucceeded(u) => {
+                kept::remember(&u.message);
                 if let Some(listener) = shared.listener(u.message.chat_id) {
                     let message = shared.row(&u.message);
                     listener(ChatEvent::Replaced { old_id: u.old_message_id, message });
@@ -3441,6 +3449,7 @@ async fn handle_updates(
                 None
             }
             Update::MessageContent(u) => {
+                kept::update_content(u.chat_id, u.message_id, &u.new_content);
                 if let Some(listener) = shared.listener(u.chat_id) {
                     let (kind, text, media) = content(&u.new_content);
                     let html = content_html(&u.new_content);
@@ -3489,8 +3498,16 @@ async fn handle_updates(
             }
             // `from_cache` deletions only drop TDLib's local copy; the messages still exist.
             Update::DeleteMessages(u) if u.is_permanent => {
+                // Kept copies stay on screen, marked deleted; the rest go.
+                let kept = kept::mark_deleted(u.chat_id, &u.message_ids);
                 if let Some(listener) = shared.listener(u.chat_id) {
-                    listener(ChatEvent::Deleted(u.message_ids));
+                    let gone = u.message_ids.iter().copied().filter(|id| !kept.iter().any(|m| m.id == *id)).collect::<Vec<_>>();
+                    for message in &kept {
+                        listener(ChatEvent::Replaced { old_id: message.id, message: shared.row(message) });
+                    }
+                    if !gone.is_empty() {
+                        listener(ChatEvent::Deleted(gone));
+                    }
                 }
                 None
             }
@@ -3988,7 +4005,15 @@ async fn run_command(
             emit(Event::Storage(storage(shared, client_id).await?));
             Ok(())
         }
+        Command::KeepDeleted(on) => {
+            tokio::task::spawn_blocking(move || {
+                kept::set_enabled(on);
+                kept::trim();
+            });
+            Ok(())
+        }
         Command::TrimStorage { keep_days, max_bytes } => {
+            kept::trim();
             if keep_days <= 0 && max_bytes <= 0 {
                 return Ok(());
             }
@@ -4163,6 +4188,21 @@ async fn run_chat_command(
             }
             Ok(())
         }
+        ChatCommand::LoadMenu(message_id) if kept::is_deleted(chat_id, message_id) => {
+            // Only Lunar's copy is left: it can only be copied or removed.
+            if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                listener(ChatEvent::MessageMenu {
+                    id: message_id,
+                    can_delete: true,
+                    can_delete_for_all: false,
+                    can_edit: false,
+                    can_pin: false,
+                    is_pinned: false,
+                    link: String::new(),
+                });
+            }
+            Ok(())
+        }
         ChatCommand::LoadMenu(message_id) => {
             let tdlib_rs::enums::MessageProperties::MessageProperties(props) =
                 functions::get_message_properties(chat_id, message_id, client_id).await?;
@@ -4192,6 +4232,16 @@ async fn run_chat_command(
             Ok(())
         }
         ChatCommand::Delete { ids, revoke } => {
+            // Kept copies of deleted messages are only Lunar's: they just go.
+            let (copies, ids): (Vec<i64>, Vec<i64>) = ids.into_iter().partition(|id| kept::is_deleted(chat_id, *id));
+            // What the user deletes here is not kept.
+            kept::forget(chat_id, &copies);
+            kept::forget(chat_id, &ids);
+            if !copies.is_empty() {
+                if let Some(listener) = shared.topic_listener(chat_id, topic) {
+                    listener(ChatEvent::Deleted(copies));
+                }
+            }
             // A selection may mix messages deletable for everyone with ones that
             // are only the user's to remove, and ones not theirs at all.
             let mut everyone = Vec::new();
@@ -4921,7 +4971,26 @@ async fn history_page(
     } else {
         functions::get_chat_history(chat_id, from_message_id, offset, HISTORY_PAGE, false, client_id).await?
     };
-    Ok(page.messages.into_iter().flatten().collect())
+    let mut messages: Vec<types::Message> = page.messages.into_iter().flatten().collect();
+    messages.iter().for_each(kept::remember);
+    // Kept deleted messages between the page's ends go back in their places; past
+    // its newest end too when that is the chat's newest message.
+    if kept::enabled() {
+        if let (Some(newest), Some(oldest)) = (messages.first().map(|m| m.id), messages.last().map(|m| m.id)) {
+            let last = match functions::get_chat(chat_id, client_id).await {
+                Ok(tdlib_rs::enums::Chat::Chat(chat)) => chat.last_message.map_or(0, |m| m.id),
+                Err(_) => 0,
+            };
+            let high = if newest >= last { i64::MAX } else { newest };
+            let deleted = kept::deleted_between(chat_id, oldest, high);
+            if !deleted.is_empty() {
+                messages.extend(deleted.into_iter().filter(|m| topic == 0 || in_topic(m, topic)));
+                messages.sort_by(|a, b| b.id.cmp(&a.id));
+                messages.dedup_by_key(|m| m.id);
+            }
+        }
+    }
+    Ok(messages)
 }
 
 /// Where reading stands in a chat, or in one forum topic.

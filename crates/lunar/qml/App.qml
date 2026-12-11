@@ -30,6 +30,8 @@ Item {
         // GIFs, video messages, short videos and animated stickers play by
         // themselves in the chat, silent and looping.
         property bool autoplayMedia: true
+        // Messages deleted by others stay readable (lunar-tg's `kept`).
+        property bool keepDeleted: false
     }
 
     property alias dark: settings.dark
@@ -38,11 +40,17 @@ Item {
     property alias keepMediaDays: settings.keepMediaDays
     property alias maxCacheGb: settings.maxCacheGb
     property alias autoplayMedia: settings.autoplayMedia
+    property alias keepDeleted: settings.keepDeleted
+    // Told at start too: the backend starts with keeping off.
+    onKeepDeletedChanged: client.keepDeleted(keepDeleted)
 
-    // Applies the storage limits at start, hourly and when they change.
+    // Applies the storage limits at start, hourly and when they change; the
+    // backend learns whether to keep deleted messages here too, once it runs.
     function trimStorage() {
-        if (app.client.authState === "ready")
+        if (app.client.authState === "ready") {
+            app.client.keepDeleted(settings.keepDeleted);
             app.client.trimStorage(settings.keepMediaDays, settings.maxCacheGb);
+        }
     }
     Timer {
         interval: 3600 * 1000

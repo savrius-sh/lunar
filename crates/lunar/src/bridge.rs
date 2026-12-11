@@ -238,6 +238,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "trimStorage"]
         fn trim_storage(self: Pin<&mut TgClient>, keep_days: i32, max_gb: i32);
+        /// Messages deleted by others stay readable, marked deleted; off deletes
+        /// the copies.
+        #[qinvokable]
+        #[cxx_name = "keepDeleted"]
+        fn keep_deleted(self: Pin<&mut TgClient>, on: bool);
         /// A link clicked in a message: Telegram links and mentions open their chat
         /// (`chatReady`), anything else comes back as `openExternally`.
         /// The next channel with unread posts after `chat_id` in the chat list
@@ -780,6 +785,10 @@ impl qobject::TgClient {
 
     fn clear_storage(self: Pin<&mut Self>, category: &QString, chat_id: f64) {
         self.request(Command::ClearStorage { category: category.to_string(), chat_id: chat_id as i64 });
+    }
+
+    fn keep_deleted(self: Pin<&mut Self>, on: bool) {
+        self.request(Command::KeepDeleted(on));
     }
 
     fn trim_storage(self: Pin<&mut Self>, keep_days: i32, max_gb: i32) {

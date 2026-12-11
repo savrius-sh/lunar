@@ -461,10 +461,29 @@ Item {
         property bool outgoing
         property real messageId
         property bool edited
+        // Deleted for good, shown from Lunar's copy.
+        property bool deleted
         property color tint
         property color readTint: page.theme.accent
 
         spacing: 4
+
+        Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: metaRow.deleted
+            width: 12
+            height: 12
+            strokeWidth: 2
+            name: "trash"
+            color: page.theme.danger
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: metaRow.deleted
+            color: page.theme.danger
+            font.pixelSize: 11
+            text: qsTr("deleted")
+        }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
@@ -1464,6 +1483,7 @@ Item {
             required property string waveform
             required property bool lottie
             required property bool edited
+            required property bool deleted
             required property string link
             required property string poll
             required property string buttons
@@ -1609,7 +1629,7 @@ Item {
                 x: bubbleRow.isOutgoing ? bubble.x - width - 4 : bubble.x + bubble.width + 4
                 width: 32
                 height: 32
-                visible: bubbleRow.canReact && (rowHover.hovered || reactionPicker.messageId === bubbleRow.captionId && reactionPicker.opened)
+                visible: bubbleRow.canReact && !bubbleRow.deleted && (rowHover.hovered || reactionPicker.messageId === bubbleRow.captionId && reactionPicker.opened)
                 Accessible.name: qsTr("Add reaction")
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Add reaction")
@@ -1652,7 +1672,8 @@ Item {
                                                       text: bubbleRow.text
                                                   },
                                                   bubbleRow.isAlbum ? bubbleRow.albumItems.map(item => item.id).join(",")
-                                                                    : String(bubbleRow.messageId))
+                                                                    : String(bubbleRow.messageId),
+                                                  bubbleRow.deleted)
                 }
 
                 readonly property real maxWidth: bubbleRow.width * 0.78 - (bubbleRow.showSender ? 44 : 0)
@@ -1701,6 +1722,7 @@ Item {
                         outgoing: bubbleRow.isOutgoing
                         messageId: bubbleRow.messageId
                         edited: bubbleRow.edited
+                        deleted: bubbleRow.deleted
                         tint: bubbleRow.sendState === 2 ? page.theme.danger : "#ffffff"
                         readTint: "#ffffff"
                     }
@@ -2199,6 +2221,7 @@ Item {
                         outgoing: bubbleRow.isOutgoing
                         messageId: bubbleRow.messageId
                         edited: bubbleRow.edited
+                        deleted: bubbleRow.deleted
                         tint: bubbleRow.sendState === 2 ? page.theme.danger : page.theme.muted
                     }
                 }
@@ -2942,6 +2965,8 @@ Item {
         property real messageId: 0
         property string text: ""
         property var props: null
+        // Only Lunar's copy of it is left.
+        property bool deleted: false
 
         // For "Reply": what the quote shows. For "Forward": every message of an album.
         property var quote: null
@@ -2949,7 +2974,8 @@ Item {
         // What "Select" adds.
         readonly property var entry: ({ ids: forwardIds, sender: quote !== null ? quote.sender : "", text: text })
 
-        function openFor(id, text, quote, forwardIds) {
+        function openFor(id, text, quote, forwardIds, deleted) {
+            messageMenu.deleted = deleted === true;
             messageId = id;
             messageMenu.text = text;
             messageMenu.quote = quote;
@@ -2985,7 +3011,7 @@ Item {
 
         MenuItem {
             text: qsTr("Reply")
-            visible: page.canWrite && (page.access === null || page.access.canSend)
+            visible: !messageMenu.deleted && page.canWrite && (page.access === null || page.access.canSend)
             height: visible ? implicitHeight : 0
             onTriggered: {
                 page.cancelEdit();
@@ -3001,6 +3027,7 @@ Item {
         }
         MenuItem {
             text: qsTr("Select")
+            visible: !messageMenu.deleted
             onTriggered: page.toggleSelected(String(messageMenu.messageId), messageMenu.entry)
         }
         MenuItem {
@@ -3011,6 +3038,7 @@ Item {
         }
         MenuItem {
             text: qsTr("Forward")
+            visible: !messageMenu.deleted
             onTriggered: forwardPicker.openFor(messageMenu.forwardIds)
         }
         MenuItem {
