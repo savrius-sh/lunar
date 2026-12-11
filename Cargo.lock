@@ -1017,7 +1017,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lunar"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -1031,7 +1031,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-notify"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "tokio",
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "lunar-tg"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "rusqlite",
