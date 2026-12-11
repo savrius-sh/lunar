@@ -1981,27 +1981,37 @@
 <context>
     <name>MediaViewer</name>
     <message>
-        <location filename="../qml/MediaViewer.qml" line="154"/>
+        <location filename="../qml/MediaViewer.qml" line="228"/>
         <source>Previous</source>
         <translation>Попереднє</translation>
     </message>
     <message>
-        <location filename="../qml/MediaViewer.qml" line="154"/>
+        <location filename="../qml/MediaViewer.qml" line="228"/>
         <source>Next</source>
         <translation>Наступне</translation>
     </message>
     <message>
-        <location filename="../qml/MediaViewer.qml" line="176"/>
+        <location filename="../qml/MediaViewer.qml" line="250"/>
         <source>%1 of %2</source>
         <translation>%1 з %2</translation>
     </message>
     <message>
-        <location filename="../qml/MediaViewer.qml" line="185"/>
+        <location filename="../qml/MediaViewer.qml" line="261"/>
+        <source>Exit full screen</source>
+        <translation>Вийти з повноекранного режиму</translation>
+    </message>
+    <message>
+        <location filename="../qml/MediaViewer.qml" line="261"/>
+        <source>Full screen</source>
+        <translation>На весь екран</translation>
+    </message>
+    <message>
+        <location filename="../qml/MediaViewer.qml" line="262"/>
         <source>Open in another app</source>
         <translation>Відкрити в іншій програмі</translation>
     </message>
     <message>
-        <location filename="../qml/MediaViewer.qml" line="185"/>
+        <location filename="../qml/MediaViewer.qml" line="263"/>
         <source>Close</source>
         <translation>Закрити</translation>
     </message>

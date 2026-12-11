@@ -65,6 +65,8 @@ Item {
         reply: "M10 6 L4 12 L10 18 M4 12 H14 A6 6 0 0 1 20 18 V19",
         keyboard: "M3 6 H21 V18 H3 Z M7 10 H7.01 M11 10 H11.01 M15 10 H15.01 M7 14 H17",
         edit: "M4 20 H8 L19 9 L15 5 L4 16 Z M13 7 L17 11",
+        fullscreen: "M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15",
+        windowed: "M9 4 V9 H4 M20 9 H15 V4 M15 20 V15 H20 M4 15 H9 V20",
         external: "M14 4 H20 V10 M20 4 L11 13 M18 14 V19 A1 1 0 0 1 17 20 H5 A1 1 0 0 1 4 19 V7 A1 1 0 0 1 5 6 H10"
     })
 

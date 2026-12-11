@@ -5,6 +5,11 @@ import QtMultimedia
 // Full-window view of a photo, or player for a video / GIF / video message.
 // Click outside, the close button or Esc closes it. An album pages with the
 // arrow keys or the buttons at the sides.
+//
+// Full screen (the button, F, or a double click on a video) moves the viewer
+// over the whole window and makes the window full screen; Esc, F or the button
+// again bring both back. There the controls and the pointer hide while the
+// mouse rests.
 Rectangle {
     id: viewer
 
@@ -18,6 +23,40 @@ Rectangle {
     // An album: [{kind, path}] and which one is shown; empty for one picture.
     property var gallery: []
     property int galleryIndex: 0
+
+    property bool fullScreen: false
+    // Where the viewer lives when not full screen, and how the window was.
+    property Item home: null
+    property int windowWas: Window.Windowed
+    // Controls are on screen: always, except in full screen while the mouse rests.
+    property bool controlsShown: true
+    readonly property int margin: fullScreen ? 0 : 48
+
+    function setFullScreen(on) {
+        const window = Window.window;
+        if (on === fullScreen || window === null)
+            return;
+        if (on) {
+            home = parent;
+            windowWas = window.visibility;
+            parent = window.contentItem;
+            window.visibility = Window.FullScreen;
+        } else {
+            parent = home;
+            // Back to how it was; a window that was full screen already stays so.
+            window.visibility = windowWas === Window.FullScreen ? Window.FullScreen
+                              : windowWas === Window.Maximized ? Window.Maximized : Window.Windowed;
+        }
+        fullScreen = on;
+        poke();
+        forceActiveFocus();
+    }
+    // The mouse moved: show the controls, and hide them again after a while.
+    function poke() {
+        controlsShown = true;
+        if (fullScreen)
+            idle.restart();
+    }
 
     function show(kind, path) {
         gallery = [];
@@ -49,26 +88,47 @@ Rectangle {
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     }
     function close() {
+        setFullScreen(false);
         player.stop();
         visible = false;
         path = "";
     }
 
     visible: false
-    color: "#e6000000"
+    color: fullScreen ? "#000000" : "#e6000000"
 
-    Keys.onEscapePressed: close()
+    Keys.onEscapePressed: fullScreen ? setFullScreen(false) : close()
     Keys.onLeftPressed: step(-1)
     Keys.onRightPressed: step(1)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_F) {
+            setFullScreen(!fullScreen);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Space && isVideo) {
+            player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play();
+            event.accepted = true;
+        }
+    }
+
+    Timer {
+        id: idle
+
+        interval: 2500
+        onTriggered: viewer.controlsShown = !viewer.fullScreen
+    }
 
     MouseArea {
         anchors.fill: parent
-        onClicked: viewer.close()
+        hoverEnabled: true
+        cursorShape: viewer.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
+        onPositionChanged: viewer.poke()
+        // In full screen the picture fills the screen: a click there does not close.
+        onClicked: if (!viewer.fullScreen) viewer.close()
     }
 
     Image {
         anchors.fill: parent
-        anchors.margins: 48
+        anchors.margins: viewer.margin
         visible: !viewer.isVideo
         fillMode: Image.PreserveAspectFit
         asynchronous: true
@@ -89,13 +149,27 @@ Rectangle {
         id: video
 
         anchors.fill: parent
-        anchors.margins: 48
+        anchors.margins: viewer.margin
         visible: viewer.isVideo
 
-        // Click pauses / resumes instead of closing.
+        // Click pauses / resumes instead of closing; a double click goes full
+        // screen, so the pause waits to see whether a second click follows.
         MouseArea {
             anchors.fill: parent
-            onClicked: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play()
+            hoverEnabled: true
+            cursorShape: viewer.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
+            onPositionChanged: viewer.poke()
+            onClicked: pauseLater.restart()
+            onDoubleClicked: {
+                pauseLater.stop();
+                viewer.setFullScreen(!viewer.fullScreen);
+            }
+        }
+        Timer {
+            id: pauseLater
+
+            interval: Application.styleHints.mouseDoubleClickInterval
+            onTriggered: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play()
         }
     }
 
@@ -110,7 +184,7 @@ Rectangle {
     // Position and seeking; only what is watched gets downloaded.
     Item {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 48; rightMargin: 48; bottomMargin: 10 }
-        visible: viewer.isVideo && viewer.kind !== "animation" && player.duration > 0
+        visible: viewer.isVideo && viewer.kind !== "animation" && player.duration > 0 && viewer.controlsShown
         height: 28
 
         Text {
@@ -150,7 +224,7 @@ Rectangle {
             x: modelData < 0 ? 4 : viewer.width - width - 4
             width: 40
             height: 64
-            visible: modelData < 0 ? viewer.galleryIndex > 0 : viewer.galleryIndex < viewer.gallery.length - 1
+            visible: viewer.controlsShown && (modelData < 0 ? viewer.galleryIndex > 0 : viewer.galleryIndex < viewer.gallery.length - 1)
             Accessible.name: modelData < 0 ? qsTr("Previous") : qsTr("Next")
             onClicked: viewer.step(modelData)
 
@@ -170,19 +244,24 @@ Rectangle {
     }
     Text {
         anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 18 }
-        visible: viewer.gallery.length > 1
+        visible: viewer.gallery.length > 1 && viewer.controlsShown
         color: "#ffffff"
         font.pixelSize: 13
         text: qsTr("%1 of %2").arg(viewer.galleryIndex + 1).arg(viewer.gallery.length)
     }
 
-    // Close and "open in another app", top right.
+    // Full screen, "open in another app" and close, top right.
     Row {
         anchors { top: parent.top; right: parent.right; margins: 8 }
+        visible: viewer.controlsShown
         spacing: 4
 
         Repeater {
-            model: [{ icon: "external", tip: qsTr("Open in another app") }, { icon: "close", tip: qsTr("Close") }]
+            model: [
+                viewer.fullScreen ? { icon: "windowed", tip: qsTr("Exit full screen") } : { icon: "fullscreen", tip: qsTr("Full screen") },
+                { icon: "external", tip: qsTr("Open in another app") },
+                { icon: "close", tip: qsTr("Close") }
+            ]
 
             ToolButton {
                 id: tool
@@ -195,7 +274,9 @@ Rectangle {
                 ToolTip.visible: hovered
                 ToolTip.text: modelData.tip
                 onClicked: {
-                    if (modelData.icon === "close") {
+                    if (modelData.icon === "fullscreen" || modelData.icon === "windowed") {
+                        viewer.setFullScreen(modelData.icon === "fullscreen");
+                    } else if (modelData.icon === "close") {
                         viewer.close();
                     } else {
                         Qt.openUrlExternally(viewer.url);
