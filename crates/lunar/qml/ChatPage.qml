@@ -2679,12 +2679,14 @@ Item {
                         }
                     } else if (event.modifiers & Qt.ControlModifier) {
                         const marks = { [Qt.Key_B]: "**", [Qt.Key_I]: "__" };
+                        // Any layout: the letter of the physical key.
+                        const key = page.theme.latinKey(event);
                         if (event.modifiers & Qt.ShiftModifier) {
-                            if (event.key === Qt.Key_M) { page.wrapSelection("`"); event.accepted = true; }
-                            else if (event.key === Qt.Key_X) { page.wrapSelection("~~"); event.accepted = true; }
-                            else if (event.key === Qt.Key_P) { page.wrapSelection("||"); event.accepted = true; }
-                        } else if (marks[event.key] !== undefined) {
-                            page.wrapSelection(marks[event.key]);
+                            if (key === Qt.Key_M) { page.wrapSelection("`"); event.accepted = true; }
+                            else if (key === Qt.Key_X) { page.wrapSelection("~~"); event.accepted = true; }
+                            else if (key === Qt.Key_P) { page.wrapSelection("||"); event.accepted = true; }
+                        } else if (marks[key] !== undefined) {
+                            page.wrapSelection(marks[key]);
                             event.accepted = true;
                         }
                     }

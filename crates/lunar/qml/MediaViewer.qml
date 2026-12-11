@@ -101,7 +101,7 @@ Rectangle {
     Keys.onLeftPressed: step(-1)
     Keys.onRightPressed: step(1)
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_F) {
+        if (theme.latinKey(event) === Qt.Key_F) {
             setFullScreen(!fullScreen);
             event.accepted = true;
         } else if (event.key === Qt.Key_Space && isVideo) {

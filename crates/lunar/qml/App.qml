@@ -81,6 +81,22 @@ Item {
         Qt.uiLanguage = language !== "" ? language : Qt.locale().name.split("_")[0];
     }
 
+    // The Latin letter key (Qt.Key_A…Qt.Key_Z) a key event was pressed on, in any
+    // layout: with a Cyrillic one, F arrives as "А", so shortcuts match the
+    // physical key (XKB keycodes of a QWERTY keyboard) instead. Other keys come
+    // back as they are.
+    readonly property var latinCodes: ({
+        24: Qt.Key_Q, 25: Qt.Key_W, 26: Qt.Key_E, 27: Qt.Key_R, 28: Qt.Key_T, 29: Qt.Key_Y, 30: Qt.Key_U, 31: Qt.Key_I, 32: Qt.Key_O, 33: Qt.Key_P,
+        38: Qt.Key_A, 39: Qt.Key_S, 40: Qt.Key_D, 41: Qt.Key_F, 42: Qt.Key_G, 43: Qt.Key_H, 44: Qt.Key_J, 45: Qt.Key_K, 46: Qt.Key_L,
+        52: Qt.Key_Z, 53: Qt.Key_X, 54: Qt.Key_C, 55: Qt.Key_V, 56: Qt.Key_B, 57: Qt.Key_N, 58: Qt.Key_M
+    })
+    function latinKey(event) {
+        if (event.key >= Qt.Key_A && event.key <= Qt.Key_Z)
+            return event.key;
+        const latin = latinCodes[event.nativeScanCode];
+        return latin !== undefined ? latin : event.key;
+    }
+
     // Message text with a (translated) label for media; see tg::MessageKind.
     function messageText(kind, text) {
         const withText = (label) => text !== "" ? label + " " + text : label;
